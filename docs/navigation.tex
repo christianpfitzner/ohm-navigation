@@ -1,0 +1,525 @@
+% Lab 5 of Intelligent Robotics (ASY2): reactive navigation, Dijkstra on an occupancy grid, carrot chasing, replanning.
+% Build: make  (latexmk -pdf). Figures are TikZ files in figures/, made by tools/make_figures.py.
+\documentclass[11pt,a4paper,parskip=half]{scrartcl}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage[scale=0.88]{FiraMono}
+\usepackage[a4paper,left=2.4cm,right=2.4cm,top=2.6cm,bottom=2.6cm,headsep=0.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric}
+\usepackage[skins,breakable]{tcolorbox}
+\usepackage{fontawesome5}
+\usepackage[font=small,labelfont={bf,color=ohmred},skip=4pt]{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[headsepline=0.4pt]{scrlayer-scrpage}
+\usepackage[colorlinks=true,linkcolor=ohmred,urlcolor=ohmred]{hyperref}
+\usepackage{cleveref}
+
+% ---------------------------------------------------------------- colours and headings
+\definecolor{ohmred}{HTML}{C8372D}
+\definecolor{ohmgreen}{HTML}{2E8B57}
+\definecolor{ohmamber}{HTML}{D98E04}
+\definecolor{ohmgrey}{HTML}{5A5A5A}
+\addtokomafont{disposition}{\color{ohmred}}
+\addtokomafont{section}{\Large}
+\addtokomafont{subsection}{\large}
+\setkomafont{pageheadfoot}{\small\color{ohmgrey}}
+\setkomafont{pagenumber}{\small\bfseries\color{ohmred}}
+\clearpairofpagestyles
+\ihead{Intelligent Robotics (ASY2) · Lab 5}
+\ohead{Navigation}
+\ofoot{\pagemark}
+\pagestyle{scrheadings}
+
+\lstset{basicstyle=\ttfamily\small, columns=fullflexible, keepspaces=true,
+        showstringspaces=false, breaklines=true, frame=none, backgroundcolor=\color{black!5},
+        xleftmargin=8pt, xrightmargin=8pt, framexleftmargin=6pt, framexrightmargin=6pt,
+        aboveskip=4pt, belowskip=4pt}
+
+\newcommand{\thema}[1]{\texttt{#1}}
+\newcommand{\datei}[1]{\texttt{#1}}
+\newcommand{\minutes}[1]{\hfill{\normalsize\mdseries\color{ohmgrey}\faClock[regular]~#1 min}}
+
+% ---------------------------------------------------------------- boxes
+\tcbset{base/.style={enhanced, breakable, boxrule=0pt, arc=1.5pt, left=8pt, right=8pt,
+        top=5pt, bottom=5pt, before skip=8pt, after skip=8pt}}
+% \begin{todo}{1.2}: the block STUDENT 1.2, with its hint command at the end of the last line
+\newcommand{\hintcmd}[1]{\unskip\nobreak\hfil\penalty50\hskip1em\null\nobreak\hfil
+        \mbox{\small\color{ohmgrey}\faLightbulb[regular]~\texttt{python3 hint.py #1}}{\parfillskip=0pt\par}}
+\newtcolorbox{todo}[1]{base, colback=ohmred!5, borderline west={2.5pt}{0pt}{ohmred},
+        title={\faPen~STUDENT #1}, coltitle=ohmred, colbacktitle=ohmred!5, fonttitle=\bfseries,
+        attach title to upper={\quad}, after upper={\hintcmd{#1}}}
+\newtcolorbox{script}[1]{base, colback=black!3, borderline west={2.5pt}{0pt}{ohmgrey},
+        title={\faBook~Lecture script, #1}, coltitle=ohmgrey, colbacktitle=black!3,
+        fonttitle=\small\bfseries, toptitle=2pt, bottomtitle=0pt}
+\newtcolorbox{note}{base, colback=ohmamber!8, borderline west={2.5pt}{0pt}{ohmamber}}
+\newtcolorbox{checkpoint}{base, colback=ohmgreen!7, borderline west={2.5pt}{0pt}{ohmgreen},
+        title={\faCheckCircle[regular]~Checkpoint}, coltitle=ohmgreen, colbacktitle=ohmgreen!7,
+        fonttitle=\bfseries, attach title to upper={\quad}}
+
+% \running{<launch arguments>}{<node arguments>}: what terminals 1 and 2 run during a task
+\newcommand{\running}[2]{\begin{tcolorbox}[base, colback=black!3, borderline west={2.5pt}{0pt}{ohmgrey},
+        title={\faTerminal~Running}, coltitle=ohmgrey, colbacktitle=black!3, fonttitle=\small\bfseries,
+        toptitle=2pt, bottomtitle=0pt, fontupper=\small]
+  \begin{tabularx}{\linewidth}{@{}>{\color{ohmgrey}}l >{\raggedright\arraybackslash}X@{}}
+    terminal 1 & \texttt{ros2 launch ohm\_navigation navigation.launch.py#1} \\
+    terminal 2 & \texttt{ros2 run ohm\_navigation nav\_node.py -\kern0pt-ros-args #2}
+  \end{tabularx}
+\end{tcolorbox}}
+% \expected[<caption>]{<name>}: the run (figures/run_<name>.tikz) and the terminals (figures/term_<name>.txt)
+\newtcolorbox{seebox}{base, colback=ohmgreen!3, borderline west={2.5pt}{0pt}{ohmgreen!60},
+        title={\faEye[regular]~What you should see}, coltitle=ohmgreen!80!black, colbacktitle=ohmgreen!3,
+        fonttitle=\small\bfseries, toptitle=2pt, bottomtitle=0pt, breakable=false}
+\newcommand{\expected}[2][]{\begin{seebox}
+  \centering\input{figures/run_#2.tikz}\par\smallskip
+  \raggedright{\footnotesize\color{ohmgrey}#1 Terminals 2 and 1 (the numbers change from run to run, the ms
+    with the computer):}
+  \lstinputlisting[basicstyle=\ttfamily\scriptsize, aboveskip=2pt, belowskip=0pt, xleftmargin=4pt,
+                   framexleftmargin=3pt, breakindent=1.5em]{figures/term_#2.txt}
+\end{seebox}}
+
+\setlist[enumerate,1]{leftmargin=*,itemsep=3pt,topsep=2pt}
+\setlist[itemize,1]{leftmargin=*,itemsep=2pt,topsep=2pt}
+
+\begin{document}
+\sloppy
+
+% ---------------------------------------------------------------- title
+\begin{tcolorbox}[enhanced, colback=ohmred, colframe=ohmred, arc=0pt, left=14pt, right=14pt,
+                  top=12pt, bottom=12pt, fontupper=\color{white}]
+  {\small Intelligent Robotics (ASY2) · Lab 5}\\[6pt]
+  {\LARGE\bfseries Navigation}\\[4pt]
+  {\large From the scan to the goal: first reactive, then with a plan}
+\end{tcolorbox}
+
+\noindent
+\begin{tabular}{@{}>{\color{ohmgrey}}l l@{\hspace{2.4em}}>{\color{ohmgrey}}l l@{}}
+  \faClock[regular]~Duration & 180 minutes & \faUsers~Work in & pairs \\
+  \faBook~Script & Cycle 5, section 5.1 & \faFolderOpen[regular]~Files & \datei{ohm\_navigation/student/}
+\end{tabular}
+
+\section{Overview}
+The robot stands in the upper left room of the hall \thema{rooms} (\cref{fig:hall}). It has to get to the goal
+in the upper right room. There is no straight way: walls and doors are in between.
+\begin{itemize}
+  \item \textbf{Laser scanner}: 20 scans per second, 360 beams, up to 8\,m.
+  \item \textbf{Pose}: the true pose of the robot, \thema{/muster/truth}. Where the robot is was the question of
+        labs 3 and 4; here it is given.
+  \item \textbf{Map}: the walls of the hall as an occupancy grid, cells of 0.1\,m, on \thema{/map}.
+\end{itemize}
+Three ways to get there:
+\begin{itemize}
+  \item \textbf{Task 1}, reactive: every scan goes straight to a velocity command. No map, no memory.
+  \item \textbf{Task 2}, global: Dijkstra's algorithm finds the shortest path through the map.
+  \item \textbf{Task 3}, both: the robot drives the path, and the laser watches for what the map does not know.
+\end{itemize}
+
+\begin{figure}[ht]
+  \centering
+  \input{figures/hall.tikz}
+  \caption{The hall \thema{rooms} of the simulator from above, 22\,m \(\times\) 16\,m: six rooms and a
+    corridor. Dark: walls. The robot starts in the upper left room, heading \(+x\). The opening between the
+    two upper left rooms is 1\,m wide, the doors 1.5 to 2\,m. In task 3 a pallet the map does not know stands
+    in front of the door of the upper middle room (dashed).}
+  \label{fig:hall}
+\end{figure}
+
+\begin{table}[ht]\centering
+\caption{Schedule.}
+\label{tab:schedule}
+\begin{tabular}{@{}rll@{}}
+\toprule
+min & task & done when \\
+\midrule
+0--10 & Getting started & the simulator runs \\
+10--50 & \cref{sec:task1} Reactive & \cref{tab:reactive} is filled in \\
+50--110 & \cref{sec:task2} Dijkstra on the grid & \cref{tab:plan} is filled in \\
+110--120 & break & \\
+120--165 & \cref{sec:task3} Drive the path & \cref{tab:drive} is filled in \\
+165--180 & \cref{sec:extra} Extra task: A* & if time is left \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Notation} as in the script. In the code the names are short:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+script & code & \\
+\midrule
+\(\phi_i\), \(r_i\) & \thema{angles}, \thema{ranges} & angle and range of beam \(i\), 0 = straight ahead, left positive \\
+\(f_1\), \(f_2\) & \thema{f1}, \thema{f2} & the two weighting functions \\
+\(\alpha\), \(v\), \(\omega\) & \thema{alpha}, \thema{v}, \thema{omega} & direction to drive, speed, turn rate \\
+\(c\) & \thema{cost} & the cost of the cheapest way from the start to a cell, in m \\
+predecessor & \thema{parent} & the cell before a cell on that way \\
+\((x, y, \phi_r)\) & \thema{pose} & the pose of the robot in the hall \\
+\bottomrule
+\end{tabular}
+\end{center}
+Everything is in metres, seconds and radians. A cell of the grid is a pair \thema{(row, col)}; row 0 is the
+bottom of the hall, column 0 its left edge.
+
+\newpage
+\section{Getting started}
+\paragraph{Your own copy.} Fork \datei{ohm-navigation} on GitHub (button \emph{Fork} at the top right), then clone
+your fork into the \datei{src/} folder of your workspace. Update the simulator:
+\begin{lstlisting}
+git clone git@github.com:<your-name>/ohm-navigation.git
+\end{lstlisting}
+\begin{lstlisting}
+git -C ir-mecanum-lab pull
+\end{lstlisting}
+Commit after every task and push, so nothing is lost at the end of the session.
+
+\paragraph{Build.} Build once, then source the workspace in every new terminal:
+\begin{lstlisting}
+colcon build --symlink-install --packages-select mecanum_lab_interfaces mecanum_lab ohm_navigation
+\end{lstlisting}
+\begin{lstlisting}
+source install/setup.bash
+\end{lstlisting}
+You do not need to build again after a change to your code. Just start the node again.
+
+\paragraph{Simulator.} One launch file starts the simulator in the hall \thema{rooms}, the map, the monitor
+and RViz:
+\begin{lstlisting}
+ros2 launch ohm_navigation navigation.launch.py
+\end{lstlisting}
+The robot stands still until your node sends commands.
+
+\paragraph{Your files.} \datei{student/reactive.py} (task 1), \datei{student/planner.py} (task 2) and
+\datei{student/follow.py} (task 3). You write only the few lines in the middle, marked
+\begin{lstlisting}
+# take the entry with the smallest cost out of the queue; ...
+# TODO STUDENT 2.2
+raise NotImplementedError("STUDENT 2.2")
+\end{lstlisting}
+The comment above it says in words what goes there; the equation is in the task of this handout. Replace the
+\thema{raise} line by your code.
+
+\begin{note}
+\textbf{numpy} works on whole arrays: \thema{np.cos(angles)} is the cosine of every angle, \thema{a * b}
+multiplies element by element, \thema{np.sum(a)} adds up, \thema{a[mask]} keeps the entries where the bool
+array \thema{mask} is \thema{True}. A grid is a 2D array: \thema{grid[row, col]} or \thema{grid[cell]} with
+\thema{cell = (row, col)}.
+\end{note}
+
+\paragraph{The node.} \datei{student/nav\_node.py} is given. It subscribes to the scan, the pose and the map,
+calls your functions and publishes the command. It runs in a second terminal:
+\begin{lstlisting}
+ros2 run ohm_navigation nav_node.py --ros-args -p task:=1
+\end{lstlisting}
+If a function is not written yet, the node stops with \thema{NotImplementedError: STUDENT 1.1}: that is the
+next one to write.
+
+\paragraph{Self check.} The tests try your functions on small made-up cases, one task at a time:
+\begin{lstlisting}
+python3 -m pytest test/test_navigation.py -q -k task1
+\end{lstlisting}
+
+\paragraph{Three terminals.} All of them in the workspace, sourced.
+\begin{center}\small
+\begin{tabular}{@{}>{\color{ohmgrey}}l l l@{}}
+  terminal 1 & simulator, map, monitor, RViz & the monitor prints here \\
+  terminal 2 & your node           & Ctrl-C and start again after every change \\
+  terminal 3 & tests, hints, \thema{ros2 topic} & \\
+\end{tabular}
+\end{center}
+Every task starts with a box \emph{Running}: what terminals 1 and 2 run. It ends with \emph{What you should
+see}: the run and the terminals when the task is done.
+
+\paragraph{The monitor.} Each start of your node is a new run. Every 5\,s the monitor prints, from the start
+of the run: how far the robot drove, the shortest range any scan saw (the robot's radius is 0.21\,m), the
+number of wall contacts and the distance to the goal. When the goal is reached it prints the time.
+
+\paragraph{RViz.} Grey: the map. Red dots: the scan. White arrow: the robot. Green cylinder: the goal. Task 1
+adds an orange arrow (\(\alpha\)); task 2 the cells Dijkstra closed (blue cheap, red expensive), cyan where the
+robot may not go, and the path in green; task 3 the carrot (orange ball). The button \emph{2D Goal Pose} in
+the tool bar sets a new goal: click and drag in the map.
+
+\paragraph{Hints.} Stuck? Every block has three hints: the idea, how to write it in Python, and at last
+the code. Each call opens the next one, in the folder \datei{ohm-navigation}:
+\begin{lstlisting}
+python3 hint.py 2.2
+\end{lstlisting}
+\thema{python3 hint.py} alone shows the hints you have opened. Try on your own first: the hints notice
+when you ask too early.
+
+\begin{figure}[!hb]
+  \centering
+  \resizebox{\linewidth}{!}{\input{figures/nodegraph.tikz}}
+  \caption{The nodes and topics of the lab. Red: your node. Grey: given. The monitor also reads
+    \thema{/muster/truth}, \thema{/muster/scan} and \thema{/sim/robots}.}
+  \label{fig:nodes}
+\end{figure}
+
+\clearpage
+\section{Task 1: reactive\minutes{40}}
+\label{sec:task1}
+\running{}{-p task:=1}
+
+The simplest navigation: the scan goes straight to the command. Weigh every beam by how far ahead it points and
+by how free it is, and drive in the direction of the weighted sum.
+
+\begin{script}{section 5.1.2, reactive obstacle avoidance, (5.1), (5.2) and figure 5.6}
+\begin{equation*}
+  f_1(\phi_i) = \tfrac12\bigl(\cos(2\phi_i) + 1\bigr), \qquad
+  f_2(r_i) = 1 - \frac{1}{1 + e^{-5 r_i + 5}}, \qquad
+  v = v_{max} \cdot \frac{d}{d_{max}} \quad (d < d_{max})
+\end{equation*}
+\(f_1\) is 1 straight ahead and 0 at \(\pm90^\circ\). \(f_2\) is about 1 for an obstacle at the robot, 0.5 at
+1\,m, about 0 from 2\,m on. \(d\) is the distance to the nearest obstacle in the direction of travel.
+\end{script}
+
+\(f_2\) says how close an obstacle is; \(1 - f_2\) how free the beam is. The node weighs each beam with
+\(w_i = f_1(\phi_i)\,(1 - f_2(r_i))\), so the sum points to the free space ahead:
+\begin{equation*}
+  \alpha = \operatorname{atan2}\Bigl(\sum_i \sin(\phi_i)\, w_i,\ \sum_i \cos(\phi_i)\, w_i\Bigr), \qquad
+  \omega = k_\text{turn}\, \alpha .
+\end{equation*}
+Beams behind the robot (\(|\phi_i| > 90^\circ\)) get \(f_1 = 0\).
+
+\begin{todo}{1.1}
+\datei{reactive.py}, \thema{weights(angles, ranges)}: the arrays \thema{f1} and \thema{f2}, one value per beam.
+\end{todo}
+
+\begin{todo}{1.2}
+\datei{reactive.py}, \thema{steer(...)}: \thema{alpha} from the two weighted sums; \thema{d} the smallest
+range of the beams within \(\pm30^\circ\) ahead minus the robot's radius 0.21\,m; \thema{v} after (5.2), at most
+\(v_{max}\), never below 0. The goal term \thema{gx}, \thema{gy} is 0 for now.
+\end{todo}
+
+\paragraph{First run.} No goal: the robot only avoids. Let it drive for two minutes.
+
+\paragraph{Second run.} Now the goal pulls. It counts as one more beam towards the goal with the weight
+\thema{goal\_weight} (a free beam straight ahead has the weight 1, there are 180 beams ahead):
+\begin{lstlisting}
+ros2 run ohm_navigation nav_node.py --ros-args -p task:=1 -p goal_weight:=10.0
+\end{lstlisting}
+Then try \thema{goal\_weight:=30.0}. Fill in \cref{tab:reactive}.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.4}
+\caption{Reactive, one minute each. Fill in.}
+\label{tab:reactive}
+\begin{tabular}{@{}p{3.2cm}p{2.3cm}p{2.5cm}p{2.0cm}p{3.6cm}@{}}
+\toprule
+\thema{goal\_weight} & driven in m & nearest echo in m & contacts & where it ends up \\
+\midrule
+0 & & & & \\
+10 & & & & \\
+30 & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Without a goal: which rooms does the robot visit in two minutes? Why does it not leave them?
+  \item With the goal: where does the robot stop? Why does it stop there, although the goal is only a few metres
+        away? Which method of the script has the same problem?
+  \item A wall stands exactly perpendicular in front of the robot, nothing else is near. What are \(\alpha\) and
+        \(v\) when the robot gets close? What does the robot do?
+\end{itemize}
+
+\expected[No goal, two minutes, red the path. Red dot: start, green: goal.]{wander}
+
+\expected[\thema{goal\_weight:=10.0}, one minute.]{goal}
+
+\begin{checkpoint}
+\thema{pytest -k task1} passes. Reactive navigation avoids the walls, but it has no memory and no map: it
+does not get through a wall that lies between it and the goal.
+\end{checkpoint}
+
+\clearpage
+\section{Task 2: Dijkstra on the grid\minutes{60}}
+\label{sec:task2}
+\running{}{-p task:=2}
+
+The map is an occupancy grid. Every free cell is a node of a graph, connected to its 8 neighbours: an edge
+of 0.1\,m straight, \(0.1\sqrt2\)\,m diagonal (script, figure 5.13).
+
+\paragraph{Inflation.} The robot is no point: it is a circle of radius 0.21\,m. Grow every wall by the radius
+(and a margin, together 0.4\,m), then the centre of the robot may go wherever the grown map is free
+(script, obstacle inflation, figure 5.3). On a grid this is a dilation: shift the map by every offset inside a
+disc of the radius and combine all shifted copies with \emph{or}.
+
+\begin{todo}{2.1}
+\datei{planner.py}, \thema{inflate(occupied, radius, resolution)}: for every offset with
+\(\Delta_\text{row}^2 + \Delta_\text{col}^2 \le\) \thema{r2}, or the shifted map onto \thema{inflated}.
+\thema{shift(occupied, d\_row, d\_col)} is given.
+\end{todo}
+
+\begin{script}{section 5.1.3, Dijkstra's algorithm}
+\begin{enumerate}[label=\arabic*.]
+  \item All nodes get the cost \(\infty\), the start 0. No node has a predecessor.
+  \item While unvisited nodes remain, take the node with the smallest cost, and
+  \begin{enumerate}[label=\alph*)]
+    \item record it as visited;
+    \item for all unvisited neighbours compute \(c = c_v + c_i\): its cost plus the edge;
+    \item if that is smaller than the neighbour's cost, it is the new cost and the node its predecessor.
+  \end{enumerate}
+\end{enumerate}
+Stop when the goal is taken. The path is read backwards from the goal along the predecessors.
+\end{script}
+
+``The node with the smallest cost'' is a priority queue. Python's \thema{heapq} is one: a list of entries
+\thema{(cost, cell)}, and \thema{heappop} returns the smallest. A cell can be in the queue more than once (each
+time its cost went down). The first time it comes out it is finished: \thema{closed}. Later entries of a closed
+cell are old ones; skip them.
+
+\begin{todo}{2.2}
+\datei{planner.py}, \thema{dijkstra(...)}: pop the smallest entry; skip it if its cell is closed; close the
+cell; stop at the goal. (Steps 2 and 2a.)
+\end{todo}
+
+\begin{todo}{2.3}
+\datei{planner.py}, \thema{dijkstra(...)}: relax the neighbour \thema{nb}: the new cost, and if it is
+smaller, the cost, the parent and a new entry in the queue with the priority \thema{new + h(nb)}. \thema{h} is
+0 for now. (Steps 2b and 2c.)
+\end{todo}
+
+\begin{todo}{2.4}
+\datei{planner.py}, \thema{backtrack(parent, start, goal)}: from the goal along \thema{parent} to the start,
+then turn the list round.
+\end{todo}
+
+Start the node with \thema{task:=2}. It plans once and the robot stands. RViz shows the closed cells in the
+order Dijkstra closed them, for 4\,s, then the path. Terminal 2 prints the numbers. Set other goals with
+\emph{2D Goal Pose}. Then plan with other radii (\thema{-p radius:=0.21}, and so on). Fill in \cref{tab:plan}.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.4}
+\caption{Dijkstra from the start to the goal. Fill in from terminal 2.}
+\label{tab:plan}
+\begin{tabular}{@{}p{2.6cm}p{2.4cm}p{2.6cm}p{2.0cm}p{4.2cm}@{}}
+\toprule
+\thema{radius} in m & path in m & cells closed & ms & which way \\
+\midrule
+0.21 & & & & \\
+0.4 & & & & \\
+0.5 & & & & \\
+0.8 & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item How do the closed cells grow in RViz? Why in this shape?
+  \item The path runs along the cyan border, close to the walls. Why is that the shortest path? Would you drive
+        it with a real robot?
+  \item From which radius on does the 1\,m opening close? Compute it, then check it.
+  \item Why does the loop stop when the goal comes out of the queue, and not when it first goes in?
+\end{itemize}
+
+\expected[Blue to red: the cells Dijkstra closed, by their cost (in blocks of 0.5\,m); green: the path.]{dijkstra}
+
+\begin{checkpoint}
+\thema{pytest -k task2} passes. Dijkstra closes about 16\,000 of the 35\,000 cells and finds 22\,m through the
+opening and the door of the upper middle room.
+\end{checkpoint}
+
+\clearpage
+\section{Task 3: drive the path\minutes{45}}
+\label{sec:task3}
+\running{}{-p task:=3 \textsf{, then terminal 1 with} blocked:=true}
+
+\begin{script}{section 5.1.3, reaching a single goal point and following a trajectory, figure 5.11}
+The direction to the goal \(\phi_z\), the heading of the robot \(\phi_r\):
+\(\Delta\phi = \phi_z - \phi_r\) is the turn the robot has to make. Carrot chasing: the robot always drives
+towards a point a little ahead on the path, the carrot; before it gets there, the next one is chosen.
+\end{script}
+
+The node picks the carrot: the first point of the path at least \thema{lookahead} = 0.3\,m from the robot. You
+drive towards it:
+\begin{equation*}
+  \Delta\phi = \operatorname{wrap}\bigl(\operatorname{atan2}(y_c - y,\ x_c - x) - \phi_r\bigr), \qquad
+  \omega = k_\text{turn}\,\Delta\phi, \qquad v = v_{max}\,\max\bigl(\cos\Delta\phi,\ 0\bigr).
+\end{equation*}
+\(\operatorname{wrap}\) brings the angle into \((-\pi, \pi]\). The node also takes the smaller of this \(v\)
+and the \(v\) of your reactive (5.2): it never drives faster than the free way ahead allows.
+
+\begin{todo}{3.1}
+\datei{follow.py}, \thema{drive\_to(pose, target, v\_max, k\_turn)}: \thema{v} and \thema{omega} after the
+equation above.
+\end{todo}
+
+Run it. The robot should drive to the goal without a contact.
+
+\paragraph{The map is wrong.} Stop terminal 1 and start it again with a pallet the map does not know:
+\begin{lstlisting}
+ros2 launch ohm_navigation navigation.launch.py blocked:=true
+\end{lstlisting}
+The path leads through the door it blocks. The node now writes every echo of the scan into the grid that no
+wall of the map explains, grows those cells by the radius, and plans again when the rest of the path runs
+through one of them. For that it needs the echoes as points in the hall.
+
+\begin{todo}{3.2}
+\datei{follow.py}, \thema{scan\_points(pose, angles, ranges, range\_max)}: \(x + r_i\cos(\phi_r + \phi_i)\) and
+\(y + r_i\sin(\phi_r + \phi_i)\) for all beams with an echo.
+\end{todo}
+
+Fill in \cref{tab:drive}.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.4}
+\caption{Task 3, from the start to the goal. Fill in from terminals 1 and 2.}
+\label{tab:drive}
+\begin{tabular}{@{}p{3.0cm}p{1.8cm}p{2.0cm}p{2.0cm}p{2.2cm}p{2.2cm}@{}}
+\toprule
+ & time in s & driven in m & planned in m & new plans & nearest echo \\
+\midrule
+no pallet & & & & & \\
+\thema{blocked:=true} & & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Why is the path driven a little shorter than the path planned, without the pallet?
+  \item With the pallet: when does the robot see it first? Why does it plan again and again, and not only once?
+  \item The new path first leads round the pallet through the same door. Why? What does the planner assume
+        about cells it has never seen?
+  \item What would the robot do if someone took the pallet away after it had turned round?
+\end{itemize}
+
+\expected[Without the pallet. Green: the path, red: driven.]{follow}
+
+\expected[\thema{blocked:=true}. Amber: the pallet, violet: what the laser wrote into the grid; dashed: the
+  first plan, solid: the last.]{blocked}
+
+\begin{checkpoint}
+\thema{pytest -k task3} passes. The global plan knows the walls, the laser knows what is in the way now: together
+the robot gets round an obstacle that is on no map.
+\end{checkpoint}
+
+\clearpage
+\section{Extra task: A*\hfill{\normalsize\mdseries\color{ohmgrey}if time is left}}
+\label{sec:extra}
+\running{}{-p task:=2 -p astar:=true}
+
+Dijkstra closes cells in every direction, also away from the goal. A* takes out of the queue the cell with the
+smallest \(f = c + h\): the cost so far plus an estimate \(h\) of the cost to the goal (script, A*). The
+Euclidean distance (5.6) is never longer than the real way, so the path stays the shortest. In your code
+\(h\) is the function \thema{h} of 2.3: with \thema{astar:=true} the node passes your estimate.
+
+\begin{todo}{Z.1}
+\datei{planner.py}, \thema{distance(cell, goal, resolution)}: the Euclidean distance between the two cells,
+in m.
+\end{todo}
+
+\begin{itemize}
+  \item Compare the cells closed and the ms with \cref{tab:plan} (radius 0.4). Is the path the same?
+  \item Set a goal in the lower left room with \emph{2D Goal Pose}. Where does A* save the least? Why?
+  \item What happens with \(h\) ten times too large (forget the resolution)? Try it.
+\end{itemize}
+
+\expected[\thema{astar:=true}.]{astar}
+
+\end{document}

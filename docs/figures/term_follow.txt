@@ -1,0 +1,11 @@
+terminal 2:
+[nav]: plan: Dijkstra 195 cells, 22.09 m, 15790 cells closed, 66 ms
+[nav]: t 61.7 s: goal reached
+terminal 1:
+[monitor]: t   10.1 s | driven   3.59 m | nearest echo 0.40 m | contacts 0 | goal 11.34 m
+[monitor]: t   20.1 s | driven   7.52 m | nearest echo 0.40 m | contacts 0 | goal 10.26 m
+[monitor]: t   30.1 s | driven  10.88 m | nearest echo 0.39 m | contacts 0 | goal  8.67 m
+[monitor]: t   40.1 s | driven  13.63 m | nearest echo 0.39 m | contacts 0 | goal  6.84 m
+[monitor]: t   50.1 s | driven  17.19 m | nearest echo 0.39 m | contacts 0 | goal  4.33 m
+[monitor]: t   60.1 s | driven  21.10 m | nearest echo 0.39 m | contacts 0 | goal  0.80 m
+[monitor]: GOAL after 61.7 s: driven 21.82 m, planned 22.09 m, 0 new plans, nearest echo 0.39 m, contacts 0

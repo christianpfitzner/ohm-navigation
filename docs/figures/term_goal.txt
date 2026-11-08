@@ -1,0 +1,15 @@
+terminal 2:
+[nav]: task 1 reactive: v_max 0.4 m/s, d_max 1.0 m, k_turn 1.5, goal_weight 10.0 towards (19.75, 13.75)
+terminal 1:
+[monitor]: t    5.1 s | driven   1.64 m | nearest echo 0.59 m | contacts 0 | goal 12.86 m
+[monitor]: t   10.1 s | driven   2.94 m | nearest echo 0.20 m | contacts 0 | goal 11.78 m
+[monitor]: t   15.1 s | driven   4.94 m | nearest echo 0.20 m | contacts 0 | goal  9.84 m
+[monitor]: t   20.1 s | driven   6.94 m | nearest echo 0.20 m | contacts 0 | goal  7.85 m
+[monitor]: t   25.1 s | driven   8.76 m | nearest echo 0.20 m | contacts 0 | goal  6.03 m
+[monitor]: t   30.1 s | driven   9.49 m | nearest echo 0.20 m | contacts 0 | goal  5.62 m
+[monitor]: t   35.1 s | driven  10.92 m | nearest echo 0.20 m | contacts 0 | goal  5.85 m
+[monitor]: t   40.1 s | driven  11.23 m | nearest echo 0.20 m | contacts 0 | goal  5.66 m
+[monitor]: t   45.1 s | driven  12.15 m | nearest echo 0.20 m | contacts 0 | goal  5.66 m
+[monitor]: t   50.1 s | driven  14.15 m | nearest echo 0.20 m | contacts 0 | goal  6.11 m
+[monitor]: t   55.1 s | driven  16.00 m | nearest echo 0.20 m | contacts 0 | goal  6.80 m
+[monitor]: t   60.1 s | driven  16.81 m | nearest echo 0.20 m | contacts 0 | goal  6.94 m

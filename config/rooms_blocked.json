@@ -1,0 +1,18 @@
+{
+  "_comment": [
+    "LAB 'Navigation': config/rooms.json and one obstacle the map does not know (launch argument blocked:=true).",
+    "",
+    "  obstacles.circles  a pallet right in front of the door of the upper middle room, [x, y, r] in hall metres"
+  ],
+  "world": "rooms",
+  "gui_rate": 10,
+  "debug_truth": true,
+  "spawns": [[5.25, 13.75, 0.0]],
+  "tf": {"map_to_odom": "truth"},
+  "obstacles": {"circles": [[11.0, 9.4, 0.9]]},
+  "view": {
+    "layers": {
+      "scan": true
+    }
+  }
+}

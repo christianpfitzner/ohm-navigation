@@ -1,0 +1,2 @@
+[nav]: map 220 x 160 cells of 0.1 m, inflated by 0.4 m
+[nav]: plan: A* 195 cells, 22.09 m, 7377 cells closed, 35 ms

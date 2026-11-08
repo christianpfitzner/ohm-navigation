@@ -1,0 +1,21 @@
+{
+  "_comment": [
+    "LAB 'Navigation': the simulator side of launch/navigation.launch.py.",
+    "",
+    "  world rooms         six rooms and a corridor, 22 x 16 m; the goal G in the upper right room",
+    "  spawns              the start in the upper left room, heading 0",
+    "  tf.map_to_odom      truth: the robot is where it really is (localisation is not this lab's topic)",
+    "  debug_truth         /<robot>/truth: the pose for the node and the monitor",
+    "  gui_rate 10         the window draws 10 frames per second: old laptops"
+  ],
+  "world": "rooms",
+  "gui_rate": 10,
+  "debug_truth": true,
+  "spawns": [[5.25, 13.75, 0.0]],
+  "tf": {"map_to_odom": "truth"},
+  "view": {
+    "layers": {
+      "scan": true
+    }
+  }
+}

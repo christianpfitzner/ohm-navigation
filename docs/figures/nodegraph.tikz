@@ -1,0 +1,18 @@
+% The ROS graph of the lab. Red: your node. Grey: given.
+\begin{tikzpicture}[font=\footnotesize, >={Stealth[length=5pt]},
+    node/.style={rectangle, rounded corners=2pt, draw=black!50, fill=black!4, minimum height=0.9cm,
+                 minimum width=2.4cm, align=center},
+    mine/.style={node, draw=ohmred, fill=ohmred!8, line width=0.9pt},
+    topic/.style={font=\scriptsize\ttfamily, fill=white, inner sep=1.5pt}]
+  \node[node] (sim) at (0,0) {simulator\\\scriptsize\texttt{mecanum\_sim}};
+  \node[mine] (nav) at (6.6,0) {your navigation\\\scriptsize\texttt{nav\_node.py}};
+  \node[node] (map) at (6.6,2.3) {map\\\scriptsize\texttt{map\_node.py}};
+  \node[node] (mon) at (12.6,0) {monitor\\\scriptsize\texttt{monitor\_node.py}};
+  \node[node] (rviz) at (6.6,-2.6) {RViz};
+  \draw[->] (sim.20) -- node[topic, above=1pt] {/muster/scan, /muster/truth} (nav.160);
+  \draw[->] (nav.200) -- node[topic, below=1pt] {/muster/cmd\_vel} (sim.-20);
+  \draw[->] (map) -- node[topic, right=1pt] {/map} (nav);
+  \draw[->] (nav) -- node[topic, above=1pt] {/muster/nav/info} (mon);
+  \draw[->] (nav.250) -- node[topic, left=2pt, align=right] {/muster/nav/path, cost,\\ inflated, markers} (nav.250 |- rviz.north);
+  \draw[->] (nav.290 |- rviz.north) -- node[topic, right=2pt] {/goal\_pose} (nav.290);
+\end{tikzpicture}
