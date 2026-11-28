@@ -1,7 +1,8 @@
 """The lab as a ROS 2 package: `colcon build --symlink-install`, then `ros2 launch ohm_navigation …`.
 
-`student/` and `nodes/` are installed into lib/: `ros2 run ohm_navigation nav_node.py`, the given nodes next to it.
-With --symlink-install they are symlinks to the files a group edits.
+`student/`, `nodes/` and check.py are installed into lib/: `ros2 run ohm_navigation nav_node.py`, the given
+nodes next to it, `ros2 run ohm_navigation check.py 2.3` the tests of a block. With --symlink-install they are
+symlinks to the files a group edits.
 """
 from glob import glob
 import os
@@ -25,7 +26,7 @@ setup(
         (os.path.join("share", PACKAGE, "launch"), glob("launch/*.py")),
         (os.path.join("share", PACKAGE, "config"), glob("config/*.json")),
         (os.path.join("share", PACKAGE, "rviz"), glob("rviz/*.rviz")),
-        (os.path.join("lib", PACKAGE), glob("student/*.py") + glob("nodes/*.py")),
+        (os.path.join("lib", PACKAGE), glob("student/*.py") + glob("nodes/*.py") + ["check.py"]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,

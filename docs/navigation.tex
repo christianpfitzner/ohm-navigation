@@ -219,10 +219,17 @@ ros2 run ohm_navigation nav_node.py --ros-args -p task:=1
 If a function is not written yet, the node stops with \thema{NotImplementedError: STUDENT 1.1}: that is the
 next one to write.
 
-\paragraph{Self check.} The tests try your functions on small made-up cases, one task at a time:
+\paragraph{Self check.} The tests try your functions on small made-up cases. In the folder
+\datei{ohm\_navigation}:
 \begin{lstlisting}
-python3 -m pytest test/test_navigation.py -q -k task1
+python3 check.py 2.3
 \end{lstlisting}
+The same from any folder:
+\begin{lstlisting}
+ros2 run ohm_navigation check.py 2.3
+\end{lstlisting}
+\thema{check.py 2.3} runs the tests of block 2.3 and shows what went wrong, \thema{check.py 2} lists every block
+of task 2 as \emph{empty}, \emph{fails} or \emph{passes}, \thema{check.py} alone every block of the lab.
 
 \paragraph{Three terminals.} All of them in the workspace, sourced.
 \begin{center}\small
@@ -333,7 +340,7 @@ Then try \thema{goal\_weight:=30.0}. Fill in \cref{tab:reactive}.
 \expected[\thema{goal\_weight:=10.0}, one minute.]{goal}
 
 \begin{checkpoint}
-\thema{pytest -k task1} passes. Reactive navigation avoids the walls, but it has no memory and no map: it
+\thema{python3 check.py 1} passes. Reactive navigation avoids the walls, but it has no memory and no map: it
 does not get through a wall that lies between it and the goal.
 \end{checkpoint}
 
@@ -421,7 +428,7 @@ order Dijkstra closed them, for 4\,s, then the path. Terminal 2 prints the numbe
 \expected[Blue to red: the cells Dijkstra closed, by their cost (in blocks of 0.5\,m); green: the path.]{dijkstra}
 
 \begin{checkpoint}
-\thema{pytest -k task2} passes. Dijkstra closes about 16\,000 of the 35\,000 cells and finds 22\,m through the
+\thema{python3 check.py 2} passes. Dijkstra closes about 16\,000 of the 35\,000 cells and finds 22\,m through the
 opening and the door of the upper middle room.
 \end{checkpoint}
 
@@ -495,7 +502,7 @@ no pallet & & & & & \\
   first plan, solid: the last.]{blocked}
 
 \begin{checkpoint}
-\thema{pytest -k task3} passes. The global plan knows the walls, the laser knows what is in the way now: together
+\thema{python3 check.py 3} passes. The global plan knows the walls, the laser knows what is in the way now: together
 the robot gets round an obstacle that is on no map.
 \end{checkpoint}
 

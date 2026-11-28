@@ -1,9 +1,7 @@
 """Self check of the student files, one task at a time, without ROS and without the simulator.
 
-    python3 -m pytest test/test_navigation.py -q -k task1
-    python3 -m pytest test/test_navigation.py -q -k task2
-    python3 -m pytest test/test_navigation.py -q -k task3
-    python3 -m pytest test/test_navigation.py -q -k extra
+    python3 check.py 2.3     one block (the tests of block x.y are called test_taskx_y_...)
+    python3 check.py 2       a task;  python3 check.py Z.1  the extra task
 """
 import math
 import os

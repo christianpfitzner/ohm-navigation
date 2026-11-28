@@ -95,9 +95,9 @@ def test_no_second_hint_before_a_try(tmp_path):
     root, seen = make_root(tmp_path, EMPTY), {}
     assert level("2.3", 0) in hints.ask("2.3", seen, 1000.0, DATA, root)
     out = hints.ask("2.3", seen, 1000.0 + 10 * hints.WAIT, DATA, root)
-    assert DATA["eggs"]["untouched"].split("\n")[0] in out and "-k task2" in out
+    assert DATA["eggs"]["untouched"].split("\n")[0] in out and "check.py 2.3" in out
     assert level("2.3", 1) not in out and len(seen["2.3"]) == 1
-    assert "-k extra" in hints.ask("Z.1", {"Z.1": [0.0]}, 1e9, DATA, make_root(tmp_path / "z", EMPTY.replace(
+    assert "check.py Z.1" in hints.ask("Z.1", {"Z.1": [0.0]}, 1e9, DATA, make_root(tmp_path / "z", EMPTY.replace(
         "2.3", "Z.1")))
 
 

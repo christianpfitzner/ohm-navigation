@@ -121,3 +121,15 @@ def test_the_inflated_map_leaves_the_doors_open():
     for x, y in ((7.75, 13.0), (11.0, 8.75), (3.25, 8.75), (18.25, 8.75)):   # opening, two doors, the goal's door
         assert free[grid.cell(x, y)], (x, y)
     assert math.isclose(navigator.PARAMETERS["radius"], 0.4)
+
+
+def test_check_finds_the_lab_and_lists_every_block(capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check", os.path.join(ROOT, "check.py"))
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    assert check.find_root() == ROOT
+    assert check.main([]) == 0
+    out = capsys.readouterr().out
+    for block in ("1.1", "1.2", "2.1", "2.2", "2.3", "2.4", "3.1", "3.2", "Z.1", "task 2"):
+        assert f"\n{block} " in out, block
