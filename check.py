@@ -7,6 +7,7 @@
     check.py 1.3     the tests of block 1.3, with what went wrong
     check.py 1       every block of task 1: empty, fails or passes
     check.py         every block of the lab
+    check.py --github    the same as a table for GitHub Actions; fails if a block you wrote fails
 """
 import base64
 import json
@@ -127,8 +128,8 @@ def collect(root: str) -> list:
     return names
 
 
-def overview(root: str, task: str = None) -> int:
-    """One line per block, and per task for the tests of its blocks together."""
+def status(root: str, task: str = None) -> tuple:
+    """([(block or task, state, note)], the first block to do): what the overview shows."""
     empty = empty_blocks(root)
     groups = {}
     for name, state in results(root):
@@ -137,11 +138,7 @@ def overview(root: str, task: str = None) -> int:
     for block in list(empty) + all_blocks(root):
         groups.setdefault(block, [])
     keys = [k for k in groups if task is None or task_of(k) == task]
-    if not keys:
-        print(f"No block of task {task}.")
-        return 0
-    print(f"{'STUDENT':9s}{'state':10s}tests")
-    first = None
+    rows, first = [], None
     for key in sorted(keys, key=lambda k: (task_of(k).replace("Z", "99").zfill(3), not k[0].isdigit(), k)):
         states = groups[key]
         passed, skipped = states.count("passed"), states.count("skipped")
@@ -159,11 +156,48 @@ def overview(root: str, task: str = None) -> int:
             state, note = "fails", f"{passed} of {len(states)} pass"
         if first is None and state in ("empty", "fails") and key[0].isdigit():
             first = key
-        together = "   (its blocks together)" if key.startswith("task") else ""
-        print(f"{label(key):9s}{state:10s}{note}{together}")
+        rows.append((key, state, note + ("   (its blocks together)" if key.startswith("task") else "")))
+    return rows, first
+
+
+def overview(root: str, task: str = None) -> int:
+    """One line per block, and per task for the tests of its blocks together."""
+    rows, first = status(root, task)
+    if not rows:
+        print(f"No block of task {task}.")
+        return 0
+    print(f"{'STUDENT':9s}{'state':10s}tests")
+    for key, state, note in rows:
+        print(f"{label(key):9s}{state:10s}{note}")
     if first:
         print(f"\nNext:  python3 check.py {first}   (or ros2 run {PACKAGE} check.py {first})")
     return 0
+
+
+ICONS = {"empty": "⬜", "written": "📝", "passes": "✅", "fails": "❌", "skipped": "⏭", "waits": "⏳"}
+
+
+def github(root: str) -> int:
+    """For GitHub Actions: the overview as a table in the summary of the run. 1 if a block you wrote fails;
+    an empty block is no failure, nor are the tests of a task while one of its blocks is still empty."""
+    rows, _ = status(root)
+    open_tasks = {task_of(key) for key, state, _ in rows if state == "empty"}
+    failing = [key for key, state, _ in rows
+               if state == "fails" and not (key.startswith("task") and task_of(key) in open_tasks)]
+    lines = ["### STUDENT blocks", "", "| STUDENT | state | tests |", "|---|---|---|"]
+    for key, state, note in rows:
+        if state == "fails" and key not in failing:
+            state, note = "waits", "for the empty blocks of this task"
+        lines.append(f"| {label(key)} | {ICONS[state]} {state} | {note.strip()} |")
+    if failing:
+        lines += ["", "Fails: " + ", ".join(label(k) for k in failing)
+                  + ". On your computer `python3 check.py <block>` shows what goes wrong."]
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(text)
+    return 1 if failing else 0
 
 
 def block(root: str, what: str) -> int:
@@ -195,6 +229,8 @@ def main(argv=None) -> int:
     root = find_root()
     if not args:
         return overview(root)
+    if args[0] == "--github":
+        return github(root)
     what = args[0].upper().removeprefix("STUDENT").strip()
     if what == "EXTRA":
         what = "Z"

@@ -1,0 +1,33 @@
+# Your STUDENT blocks, checked on every push: tab Actions, the run, its summary.
+# In a fork: switch Actions on once in the tab Actions.
+name: check
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  check:
+    if: ${{ !endsWith(github.repository, 'solution') }}    # the solution has its own checks
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    env:
+      PYTHONDONTWRITEBYTECODE: 1
+    defaults:
+      run:
+        shell: bash
+        working-directory: lab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lab
+      - uses: actions/checkout@v4                         # the simulator, next door as on your computer
+        with:
+          repository: christianpfitzner/ir-mecanum-lab
+          path: ir-mecanum-lab
+      - name: Python packages
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-scipy python3-matplotlib python3-pygame
+      - name: STUDENT blocks
+        run: source /opt/ros/jazzy/setup.bash && python3 check.py --github
+      - name: The rest of the lab
+        if: ${{ !cancelled() }}
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          python3 -m pytest -q -p no:cacheprovider test --ignore=$(python3 -c "import check; print(check.TESTS)")

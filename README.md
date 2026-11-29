@@ -49,3 +49,5 @@ Your code: `student/reactive.py`, `student/planner.py`, `student/follow.py`. Lau
 python3 check.py 2.3                  # one block; 2 a task, nothing all; in the folder ohm_navigation
 ros2 run ohm_navigation check.py 2.3  # the same from any folder
 ```
+
+On GitHub every push runs these checks too: tab *Actions*, the run, its summary (in a fork switch Actions on there once).
