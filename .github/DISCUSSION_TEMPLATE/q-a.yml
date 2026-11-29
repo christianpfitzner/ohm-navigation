@@ -1,0 +1,25 @@
+title: "[STUDENT ] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before you ask: `python3 check.py <block>` says what goes wrong, `python3 hint.py <block>` gives the next hint.
+        Everybody can read this: post the error and the few lines around it, not your whole solution.
+  - type: input
+    id: block
+    attributes:
+      label: STUDENT block or task
+      placeholder: "STUDENT 1.3, or task 2"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What did you try, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of python3 check.py <block>, or the error message
+      render: text

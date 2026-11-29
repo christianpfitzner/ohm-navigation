@@ -3,6 +3,7 @@
 Lab *Navigation* for the simulator [ir-mecanum-lab](https://github.com/christianpfitzner/ir-mecanum-lab): reactive
 obstacle avoidance, Dijkstra on an occupancy grid, carrot chasing and replanning around an obstacle the map does not
 know. Handout: [docs/navigation.pdf](docs/navigation.pdf), the same text in the [wiki](https://github.com/christianpfitzner/ohm-navigation/wiki).
+Questions: [Discussions](https://github.com/christianpfitzner/ohm-navigation/discussions), category *Q&A*.
 
 ## Install
 
