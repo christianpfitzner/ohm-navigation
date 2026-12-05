@@ -185,7 +185,7 @@ colcon build --symlink-install --packages-select mecanum_lab_interfaces mecanum_
 \begin{lstlisting}
 source install/setup.bash
 \end{lstlisting}
-You do not need to build again after a change to your code. Just start the node again.
+You do not need to build again after a change to your code. Start the node again.
 
 \paragraph{Simulator.} One launch file starts the simulator in the hall \thema{rooms}, the map, the monitor
 and RViz:
@@ -256,8 +256,9 @@ the code. Each call opens the next one, in the folder \datei{ohm-navigation}:
 \begin{lstlisting}
 python3 hint.py 2.2
 \end{lstlisting}
-\thema{python3 hint.py} alone shows the hints you have opened. Try on your own first: the hints notice
-when you ask too early.
+\thema{python3 hint.py} alone shows the hints you have opened. The first hint of a block
+opens at once, the next one only after a try of your own (the \thema{raise} line is gone) and five minutes
+after the previous one.
 
 \begin{figure}[!hb]
   \centering
@@ -340,8 +341,7 @@ Then try \thema{goal\_weight:=30.0}. Fill in \cref{tab:reactive}.
 \expected[\thema{goal\_weight:=10.0}, one minute.]{goal}
 
 \begin{checkpoint}
-\thema{python3 check.py 1} passes. Reactive navigation avoids the walls, but it has no memory and no map: it
-does not get through a wall that lies between it and the goal.
+\thema{python3 check.py 1} passes and \cref{tab:reactive} is filled in.
 \end{checkpoint}
 
 \clearpage
@@ -502,8 +502,7 @@ no pallet & & & & & \\
   first plan, solid: the last.]{blocked}
 
 \begin{checkpoint}
-\thema{python3 check.py 3} passes. The global plan knows the walls, the laser knows what is in the way now: together
-the robot gets round an obstacle that is on no map.
+\thema{python3 check.py 3} passes and \cref{tab:drive} is filled in.
 \end{checkpoint}
 
 \clearpage
