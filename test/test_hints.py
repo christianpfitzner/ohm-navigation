@@ -28,12 +28,12 @@ def level(block, i):
 
 def make_root(tmp_path, code):
     (tmp_path / "student").mkdir(parents=True)
-    (tmp_path / "student" / "planner.py").write_text(code)
+    (tmp_path / "student" / "follow.py").write_text(code)
     return str(tmp_path)
 
 
 EMPTY = '    # TODO STUDENT 2.3\n    raise NotImplementedError("STUDENT 2.3")\n'
-TRIED = "    # TODO STUDENT 2.3\n    inliers = []\n"
+TRIED = "    # TODO STUDENT 2.3\n    out = []\n"
 
 
 def test_every_block_has_three_hints():
@@ -97,8 +97,21 @@ def test_no_second_hint_before_a_try(tmp_path):
     out = hints.ask("2.3", seen, 1000.0 + 10 * hints.WAIT, DATA, root)
     assert DATA["eggs"]["untouched"].split("\n")[0] in out and "check.py 2.3" in out
     assert level("2.3", 1) not in out and len(seen["2.3"]) == 1
-    assert "check.py Z.1" in hints.ask("Z.1", {"Z.1": [0.0]}, 1e9, DATA, make_root(tmp_path / "z", EMPTY.replace(
-        "2.3", "Z.1")))
+    assert "check.py 1.5" in hints.ask("1.5", {"1.5": [0.0]}, 1e9, DATA, make_root(tmp_path / "b", EMPTY.replace(
+        "2.3", "1.5")))
+
+
+def test_december_has_eggs_of_its_own(tmp_path):
+    import datetime
+    december = datetime.datetime(2026, 12, 21, 16, 0).timestamp()
+    root, seen = make_root(tmp_path, EMPTY), {}
+    hints.ask("2.3", seen, december, DATA, root)
+    out = hints.ask("2.3", seen, december + 10 * hints.WAIT, DATA, root)
+    assert DATA["eggs"]["xmas_untouched"].split("\n")[0].format(block="2.3") in out and "check.py 2.3" in out
+    root, seen = make_root(tmp_path / "tried", TRIED), {}
+    hints.ask("2.3", seen, december, DATA, root)
+    out = hints.ask("2.3", seen, december + 61.0, DATA, root)
+    assert DATA["eggs"]["xmas_wait"].split("\n")[0] in out and "3:59 min" in out
 
 
 def test_the_command_line_keeps_the_state(tmp_path, monkeypatch, capsys):

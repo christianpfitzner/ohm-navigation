@@ -1,8 +1,8 @@
 {
   "_comment": [
-    "LAB 'Navigation': config/rooms.json and one obstacle the map does not know (launch argument blocked:=true).",
+    "Lab 'Navigation': config/rooms.json plus one obstacle that is not in the map (launch argument blocked:=true).",
     "",
-    "  obstacles.circles  a pallet right in front of the door of the upper middle room, [x, y, r] in hall metres"
+    "  obstacles.circles  pallet in front of the door of the upper middle room, [x, y, r] in m"
   ],
   "world": "rooms",
   "gui_rate": 10,

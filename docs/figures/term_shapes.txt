@@ -1,0 +1,9 @@
+terminal 2, path:=sine:
+[nav]: plan: sine, 5.56 m
+[nav]: t 14.1 s: end of the path after 14.1 s, distance to the path mean 0.03 m, max 0.08 m
+terminal 2, path:=square:
+[nav]: plan: square, 10.00 m
+[nav]: t 23.8 s: end of the path after 23.8 s, distance to the path mean 0.03 m, max 0.14 m
+terminal 2, path:=eight:
+[nav]: plan: eight, 10.97 m
+[nav]: t 27.7 s: end of the path after 27.7 s, distance to the path mean 0.02 m, max 0.06 m

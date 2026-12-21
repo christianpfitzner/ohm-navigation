@@ -1,11 +1,11 @@
-"""The hint ladder behind `python3 hint.py`: three hints per block, from the idea to the code.
+"""python3 hint.py: three hints per block, from the idea to the code.
 
-The texts are in hints.dat next to this file; the hints a group has opened, with the time, in .hints.json
-at the root of the repository. A new hint opens only after a try of your own, and not straight after
-the last one.
+The texts are in hints.dat, the opened hints with their times in .hints.json at the root of the repository.
+The next hint opens only after a try of your own and WAIT seconds after the previous one.
 """
 import argparse
 import base64
+import datetime
 import json
 import math
 import os
@@ -18,7 +18,7 @@ PACKAGE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(PACKAGE)
 DATA = os.path.join(PACKAGE, "hints.dat")
 STATE = os.path.join(ROOT, ".hints.json")
-WAIT = 300.0                    # s from one hint of a block to the next
+WAIT = 300.0                    # s between two hints of a block
 
 
 def encode(data: dict) -> str:
@@ -49,7 +49,7 @@ def save_state(seen: dict, path: str = None) -> None:
 
 
 def untouched(block: str, root: str = ROOT) -> bool:
-    """True while a file in student/ still has the raise of the template for this block."""
+    """True while student/ still has the raise of this block."""
     folder = os.path.join(root, "student")
     mark = re.compile(r'^\s*raise NotImplementedError\("STUDENT ' + re.escape(block) + r'"\)', re.M)
     for name in sorted(os.listdir(folder)):
@@ -64,9 +64,13 @@ def indent(text: str, by: int = 4) -> str:
     return textwrap.indent(text, " " * by)
 
 
+def december(now: float) -> bool:
+    return datetime.date.fromtimestamp(now).month == 12
+
+
 def ask(block: str, seen: dict, now: float, data: dict, root: str = ROOT, wait: float = WAIT,
         repeat: bool = False) -> str:
-    """What `hint.py <block>` prints. Opens the next hint if it may, and notes it in `seen`."""
+    """The text of `hint.py <block>`; opens the next hint if allowed and notes it in `seen`."""
     title, levels = data["blocks"][block]["title"], data["blocks"][block]["levels"]
     times = seen.get(block, [])
     out = [f"STUDENT {block}: {title}"]
@@ -85,6 +89,8 @@ def ask(block: str, seen: dict, now: float, data: dict, root: str = ROOT, wait: 
     elif times and now - times[-1] < wait:
         egg = "wait"
     if egg:
+        if december(now) and f"xmas_{egg}" in data["eggs"]:
+            egg = f"xmas_{egg}"
         left = math.ceil(wait - (now - times[-1]))
         out.append("\n" + indent(data["eggs"][egg].format(
             block=block, test="extra" if block.startswith("Z") else "task" + block.split(".")[0],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hints for the STUDENT blocks, one at a time, from the idea to the code.
+"""Hints for the STUDENT blocks, one at a time.
 
     python3 hint.py          which hints you have opened so far
     python3 hint.py 1.3      the next hint for STUDENT 1.3

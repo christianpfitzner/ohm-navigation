@@ -1,4 +1,4 @@
-% Lab 5 of Intelligent Robotics (ASY2): reactive navigation, Dijkstra on an occupancy grid, carrot chasing, replanning.
+% Lab 5 of Intelligent Robotics (ASY2): RRT on an occupancy grid, carrot chasing, replanning, parameter tuning.
 % Build: make  (latexmk -pdf). Figures are TikZ files in figures/, made by tools/make_figures.py.
 \documentclass[11pt,a4paper,parskip=half]{scrartcl}
 \usepackage[english]{babel}
@@ -12,11 +12,12 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,calc,shapes.geometric}
+\usetikzlibrary{arrows.meta,calc,shapes.geometric,decorations.pathreplacing}
 \usepackage[skins,breakable]{tcolorbox}
 \usepackage{fontawesome5}
 \usepackage[font=small,labelfont={bf,color=ohmred},skip=4pt]{caption}
 \usepackage{enumitem}
+\usepackage{algpseudocode}
 \usepackage{microtype}
 \usepackage[headsepline=0.4pt]{scrlayer-scrpage}
 \usepackage[colorlinks=true,linkcolor=ohmred,urlcolor=ohmred]{hyperref}
@@ -47,6 +48,14 @@
 \newcommand{\datei}[1]{\texttt{#1}}
 \newcommand{\minutes}[1]{\hfill{\normalsize\mdseries\color{ohmgrey}\faClock[regular]~#1 min}}
 
+% ---------------------------------------------------------------- pseudo code
+% Function names as in the code; \Comment{1.4} marks the line of a STUDENT block.
+\algrenewcommand\textproc{\texttt}
+\algrenewcommand\algorithmiccomment[1]{\hfill{\color{ohmred}\footnotesize\faPen~#1}}
+\algrenewcommand\alglinenumber[1]{{\color{ohmgrey}\scriptsize#1}}
+\newcommand{\q}[1]{q_\text{#1}}
+\newcommand{\norm}[1]{\lVert #1 \rVert}
+
 % ---------------------------------------------------------------- boxes
 \tcbset{base/.style={enhanced, breakable, boxrule=0pt, arc=1.5pt, left=8pt, right=8pt,
         top=5pt, bottom=5pt, before skip=8pt, after skip=8pt}}
@@ -59,6 +68,9 @@
 \newtcolorbox{script}[1]{base, colback=black!3, borderline west={2.5pt}{0pt}{ohmgrey},
         title={\faBook~Lecture script, #1}, coltitle=ohmgrey, colbacktitle=black!3,
         fonttitle=\small\bfseries, toptitle=2pt, bottomtitle=0pt}
+\newtcolorbox{pseudo}[1]{base, breakable=false, colback=black!3, borderline west={2.5pt}{0pt}{ohmgrey},
+        title={\faCode~Pseudo code: #1}, coltitle=ohmgrey, colbacktitle=black!3,
+        fonttitle=\small\bfseries, toptitle=2pt, bottomtitle=0pt, fontupper=\small}
 \newtcolorbox{note}{base, colback=ohmamber!8, borderline west={2.5pt}{0pt}{ohmamber}}
 \newtcolorbox{checkpoint}{base, colback=ohmgreen!7, borderline west={2.5pt}{0pt}{ohmgreen},
         title={\faCheckCircle[regular]~Checkpoint}, coltitle=ohmgreen, colbacktitle=ohmgreen!7,
@@ -79,8 +91,8 @@
         fonttitle=\small\bfseries, toptitle=2pt, bottomtitle=0pt, breakable=false}
 \newcommand{\expected}[2][]{\begin{seebox}
   \centering\input{figures/run_#2.tikz}\par\smallskip
-  \raggedright{\footnotesize\color{ohmgrey}#1 Terminals 2 and 1 (the numbers change from run to run, the ms
-    with the computer):}
+  \raggedright{\footnotesize\color{ohmgrey}#1 Terminal output (numbers vary between runs, times depend on
+    the computer):}
   \lstinputlisting[basicstyle=\ttfamily\scriptsize, aboveskip=2pt, belowskip=0pt, xleftmargin=4pt,
                    framexleftmargin=3pt, breakindent=1.5em]{figures/term_#2.txt}
 \end{seebox}}
@@ -96,7 +108,7 @@
                   top=12pt, bottom=12pt, fontupper=\color{white}]
   {\small Intelligent Robotics (ASY2) · Lab 5}\\[6pt]
   {\LARGE\bfseries Navigation}\\[4pt]
-  {\large From the scan to the goal: first reactive, then with a plan}
+  {\large RRT path planning and carrot chasing}
 \end{tcolorbox}
 
 \noindent
@@ -106,28 +118,30 @@
 \end{tabular}
 
 \section{Overview}
-The robot stands in the upper left room of the hall \thema{rooms} (\cref{fig:hall}). It has to get to the goal
-in the upper right room. There is no straight way: walls and doors are in between.
+The robot starts in the upper left room of the hall \thema{rooms} (\cref{fig:hall}) and has to reach the goal in
+the upper right room. It has:
 \begin{itemize}
-  \item \textbf{Laser scanner}: 20 scans per second, 360 beams, up to 8\,m.
-  \item \textbf{Pose}: the true pose of the robot, \thema{/muster/truth}. Where the robot is was the question of
-        labs 3 and 4; here it is given.
-  \item \textbf{Map}: the walls of the hall as an occupancy grid, cells of 0.1\,m, on \thema{/map}.
+  \item a laser scanner with 360 beams, 20 scans per second, range 8\,m,
+  \item its true pose on \thema{/muster/truth} (localisation was the topic of labs 3 and 4),
+  \item a map of the walls as an occupancy grid with 0.1\,m cells on \thema{/map}.
 \end{itemize}
-Three ways to get there:
+The lab has three tasks:
 \begin{itemize}
-  \item \textbf{Task 1}, reactive: every scan goes straight to a velocity command. No map, no memory.
-  \item \textbf{Task 2}, global: Dijkstra's algorithm finds the shortest path through the map.
-  \item \textbf{Task 3}, both: the robot drives the path, and the laser watches for what the map does not know.
+  \item \textbf{Task 1}: implement a Rapidly-exploring Random Tree (RRT) that plans a path from the robot to the
+        goal.
+  \item \textbf{Task 2}: write a controller that drives to a point, extend it to follow test paths with carrot
+        chasing, and finally follow the shortened RRT path. An obstacle that is not in the map makes the robot plan
+        again.
+  \item \textbf{Task 3}: change the parameters of the RRT and measure what they do.
 \end{itemize}
 
 \begin{figure}[ht]
   \centering
   \input{figures/hall.tikz}
-  \caption{The hall \thema{rooms} of the simulator from above, 22\,m \(\times\) 16\,m: six rooms and a
-    corridor. Dark: walls. The robot starts in the upper left room, heading \(+x\). The opening between the
-    two upper left rooms is 1\,m wide, the doors 1.5 to 2\,m. In task 3 a pallet the map does not know stands
-    in front of the door of the upper middle room (dashed).}
+  \caption{The hall \thema{rooms}, 22\,m \(\times\) 16\,m, with six rooms and a corridor. The robot starts in
+    the upper left room facing \(+x\). The opening between the two upper left rooms is 1\,m wide, the doors
+    1.5\,m to 2\,m. In task 2 a pallet that is not in the map stands in front of the door of the upper middle
+    room (dashed).}
   \label{fig:hall}
 \end{figure}
 
@@ -139,393 +153,641 @@ Three ways to get there:
 min & task & done when \\
 \midrule
 0--10 & Getting started & the simulator runs \\
-10--50 & \cref{sec:task1} Reactive & \cref{tab:reactive} is filled in \\
-50--110 & \cref{sec:task2} Dijkstra on the grid & \cref{tab:plan} is filled in \\
-110--120 & break & \\
-120--165 & \cref{sec:task3} Drive the path & \cref{tab:drive} is filled in \\
-165--180 & \cref{sec:extra} Extra task: A* & if time is left \\
+10--70 & \cref{sec:task1} The RRT & \cref{tab:rrt} is filled in \\
+70--80 & break & \\
+80--145 & \cref{sec:task2} Follow a path & \cref{tab:point,tab:shapes,tab:drive} are filled in \\
+145--180 & \cref{sec:task3} Tune the RRT & \cref{tab:step,tab:other} are filled in \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Notation} as in the script. In the code the names are short:
+\paragraph{Notation.}
 \begin{center}\small
 \begin{tabular}{@{}lll@{}}
 \toprule
-script & code & \\
+handout & code & \\
 \midrule
-\(\phi_i\), \(r_i\) & \thema{angles}, \thema{ranges} & angle and range of beam \(i\), 0 = straight ahead, left positive \\
-\(f_1\), \(f_2\) & \thema{f1}, \thema{f2} & the two weighting functions \\
-\(\alpha\), \(v\), \(\omega\) & \thema{alpha}, \thema{v}, \thema{omega} & direction to drive, speed, turn rate \\
-\(c\) & \thema{cost} & the cost of the cheapest way from the start to a cell, in m \\
-predecessor & \thema{parent} & the cell before a cell on that way \\
-\((x, y, \phi_r)\) & \thema{pose} & the pose of the robot in the hall \\
+\(\q{rand}\), \(\q{new}\) & \thema{q\_rand}, \thema{q\_new} & random sample, new node \\
+\(i_\text{near}\) & \thema{i\_near} & index of the node nearest to \(\q{rand}\) \\
+\(\delta\) & \thema{step} & maximum edge length of the tree, m \\
+\(p_\text{goal}\) & \thema{goal\_bias} & probability that a sample is the goal \\
+\(L\) & \thema{lookahead} & distance from the robot to the carrot, m \\
+\((x, y, \phi_r)\) & \thema{pose} & pose of the robot \\
+\(\Delta\phi\) & \thema{dphi} & heading error towards the target \\
+\(v\), \(\omega\) & \thema{v}, \thema{omega} & linear and angular velocity \\
 \bottomrule
 \end{tabular}
 \end{center}
-Everything is in metres, seconds and radians. A cell of the grid is a pair \thema{(row, col)}; row 0 is the
-bottom of the hall, column 0 its left edge.
+Units are metres, seconds and radians. A point is a tuple \thema{(x, y)}, a grid cell a tuple
+\thema{(row, col)}. Row 0 is the bottom edge of the hall, column 0 the left edge.
 
 \newpage
 \section{Getting started}
-\paragraph{Your own copy.} Fork \datei{ohm-navigation} on GitHub (button \emph{Fork} at the top right), then clone
-your fork into the \datei{src/} folder of your workspace. Update the simulator:
+\paragraph{Repository.} Fork \datei{ohm-navigation} on GitHub and clone your fork into the \datei{src/} folder of
+your workspace. Update the simulator:
 \begin{lstlisting}
 git clone git@github.com:<your-name>/ohm-navigation.git
 \end{lstlisting}
 \begin{lstlisting}
 git -C ir-mecanum-lab pull
 \end{lstlisting}
-Commit after every task and push, so nothing is lost at the end of the session.
+Commit and push after every task.
 
-\paragraph{Build.} Build once, then source the workspace in every new terminal:
+\paragraph{Build.} Build once and source the workspace in every new terminal:
 \begin{lstlisting}
 colcon build --symlink-install --packages-select mecanum_lab_interfaces mecanum_lab ohm_navigation
 \end{lstlisting}
 \begin{lstlisting}
 source install/setup.bash
 \end{lstlisting}
-You do not need to build again after a change to your code. Start the node again.
+With \thema{--symlink-install} a change to your code needs no new build, only a restart of the node.
 
-\paragraph{Simulator.} One launch file starts the simulator in the hall \thema{rooms}, the map, the monitor
-and RViz:
+\paragraph{Simulator.} This starts the simulator, the map server, the monitor and RViz:
 \begin{lstlisting}
 ros2 launch ohm_navigation navigation.launch.py
 \end{lstlisting}
-The robot stands still until your node sends commands.
 
-\paragraph{Your files.} \datei{student/reactive.py} (task 1), \datei{student/planner.py} (task 2) and
-\datei{student/follow.py} (task 3). You write only the few lines in the middle, marked
+\paragraph{Your files.} You write code in \datei{student/rrt.py} (task 1) and \datei{student/follow.py}
+(task 2). Each gap looks like this:
 \begin{lstlisting}
-# take the entry with the smallest cost out of the queue; ...
-# TODO STUDENT 2.2
-raise NotImplementedError("STUDENT 2.2")
+# the distance of every node to the point in one line (numpy, no loop), ...
+# TODO STUDENT 1.2
+raise NotImplementedError("STUDENT 1.2")
 \end{lstlisting}
-The comment above it says in words what goes there; the equation is in the task of this handout. Replace the
-\thema{raise} line by your code.
+Replace the \thema{raise} line with your code. The comment describes what is needed; the pseudo code is in this
+handout.
 
 \begin{note}
-\textbf{numpy} works on whole arrays: \thema{np.cos(angles)} is the cosine of every angle, \thema{a * b}
-multiplies element by element, \thema{np.sum(a)} adds up, \thema{a[mask]} keeps the entries where the bool
-array \thema{mask} is \thema{True}. A grid is a 2D array: \thema{grid[row, col]} or \thema{grid[cell]} with
-\thema{cell = (row, col)}.
+\textbf{numpy} operates on whole arrays: \thema{np.hypot(dx, dy)} computes the length of every vector,
+\thema{a * b} multiplies element-wise, \thema{np.argmin(a)} returns the index of the smallest entry, and
+\thema{a[mask]} keeps the entries where the boolean array \thema{mask} is \thema{True}. For a 2D array,
+\thema{nodes[i]} is row \thema{i} and \thema{nodes[:, 0]} the first column; \thema{free[row, col]} and
+\thema{free[cell]} with \thema{cell = (row, col)} read a single cell.
 \end{note}
 
-\paragraph{The node.} \datei{student/nav\_node.py} is given. It subscribes to the scan, the pose and the map,
-calls your functions and publishes the command. It runs in a second terminal:
+\paragraph{The node.} \datei{student/nav\_node.py} is given. It subscribes to the map, the pose and the scan,
+calls your functions, publishes the velocity command and draws the tree in RViz. Start it in a second terminal:
 \begin{lstlisting}
 ros2 run ohm_navigation nav_node.py --ros-args -p task:=1
 \end{lstlisting}
-If a function is not written yet, the node stops with \thema{NotImplementedError: STUDENT 1.1}: that is the
-next one to write.
+If a function is still missing, the node stops with \thema{NotImplementedError: STUDENT 1.1}.
 
-\paragraph{Self check.} The tests try your functions on small made-up cases. In the folder
-\datei{ohm\_navigation}:
+\paragraph{Tests.} The tests call your functions on small examples. In the folder \datei{ohm-navigation}:
 \begin{lstlisting}
-python3 check.py 2.3
+python3 check.py 1.4
 \end{lstlisting}
-The same from any folder:
+or from any folder:
 \begin{lstlisting}
-ros2 run ohm_navigation check.py 2.3
+ros2 run ohm_navigation check.py 1.4
 \end{lstlisting}
-\thema{check.py 2.3} runs the tests of block 2.3 and shows what went wrong, \thema{check.py 2} lists every block
-of task 2 as \emph{empty}, \emph{fails} or \emph{passes}, \thema{check.py} alone every block of the lab.
+\thema{check.py 1.4} runs the tests of block 1.4 and shows what failed. \thema{check.py 1} lists the blocks of
+task 1 as \emph{empty}, \emph{fails} or \emph{passes}; \thema{check.py} without an argument lists all blocks.
 
-\paragraph{Three terminals.} All of them in the workspace, sourced.
+\paragraph{Terminals.} Use three terminals, all in the workspace and sourced:
 \begin{center}\small
 \begin{tabular}{@{}>{\color{ohmgrey}}l l l@{}}
   terminal 1 & simulator, map, monitor, RViz & the monitor prints here \\
-  terminal 2 & your node           & Ctrl-C and start again after every change \\
-  terminal 3 & tests, hints, \thema{ros2 topic} & \\
+  terminal 2 & your node & restart it after every code change \\
+  terminal 3 & tests, hints, \thema{ros2 param set} & \\
 \end{tabular}
 \end{center}
-Every task starts with a box \emph{Running}: what terminals 1 and 2 run. It ends with \emph{What you should
-see}: the run and the terminals when the task is done.
+Each task starts with a box \emph{Running} that lists the commands for terminals 1 and 2, and ends with a box
+\emph{What you should see}.
 
-\paragraph{The monitor.} Each start of your node is a new run. Every 5\,s the monitor prints, from the start
-of the run: how far the robot drove, the shortest range any scan saw (the robot's radius is 0.21\,m), the
-number of wall contacts and the distance to the goal. When the goal is reached it prints the time.
+\paragraph{Monitor.} A run starts with every start of your node and, in task 2, with every new goal, point or
+parameter value. Every 5\,s the monitor prints the distance driven, the smallest range of any scan (the robot
+radius is 0.21\,m), the number of wall contacts and the distance to the goal. At the end of the path it prints
+the time.
 
-\paragraph{RViz.} Grey: the map. Red dots: the scan. White arrow: the robot. Green cylinder: the goal. Task 1
-adds an orange arrow (\(\alpha\)); task 2 the cells Dijkstra closed (blue cheap, red expensive), cyan where the
-robot may not go, and the path in green; task 3 the carrot (orange ball). The button \emph{2D Goal Pose} in
-the tool bar sets a new goal: click and drag in the map.
+\paragraph{RViz.} Grey: map. Red dots: scan. White arrow: robot. Green cylinder: goal. In task 1 RViz also shows
+the inflated walls in cyan, the tree from blue (first edges) to red (last edges) and the RRT path in
+amber.\footnote{In December RViz shows the tree in other colours. \thema{-p xmas:=false} gives the colours of this
+handout.} Task 2 adds the path the robot follows in green and the carrot as an orange ball. \emph{2D Goal Pose} in the
+toolbar sets a new goal (task 1, task 2.3) or point (task 2.1): click and drag in the map.
 
-\paragraph{Hints.} Stuck? Every block has three hints: the idea, how to write it in Python, and at last
-the code. Each call opens the next one, in the folder \datei{ohm-navigation}:
+\paragraph{Hints.} Each block has three hints: the idea, the Python functions to use, and the code. Each call
+shows the next hint:
 \begin{lstlisting}
-python3 hint.py 2.2
+python3 hint.py 1.4
 \end{lstlisting}
-\thema{python3 hint.py} alone shows the hints you have opened. The first hint of a block
-opens at once, the next one only after a try of your own (the \thema{raise} line is gone) and five minutes
-after the previous one.
+\thema{python3 hint.py} without an argument lists the hints you have opened. The first hint of a block is
+available at once. The next one requires an attempt of your own (the \thema{raise} line removed) and opens five
+minutes after the previous one.
 
 \begin{figure}[!hb]
   \centering
   \resizebox{\linewidth}{!}{\input{figures/nodegraph.tikz}}
-  \caption{The nodes and topics of the lab. Red: your node. Grey: given. The monitor also reads
-    \thema{/muster/truth}, \thema{/muster/scan} and \thema{/sim/robots}.}
+  \caption{Nodes and topics. Red: your node. Grey: given. The monitor also reads \thema{/muster/truth},
+    \thema{/muster/scan} and \thema{/sim/robots}.}
   \label{fig:nodes}
 \end{figure}
 
 \clearpage
-\section{Task 1: reactive\minutes{40}}
+\section{Task 1: the RRT\minutes{60}}
 \label{sec:task1}
 \running{}{-p task:=1}
 
-The simplest navigation: the scan goes straight to the command. Weigh every beam by how far ahead it points and
-by how free it is, and drive in the direction of the weighted sum.
+\paragraph{Configuration space.} The robot is a disc of radius 0.21\,m. The node inflates every wall by 0.4\,m
+(radius plus margin; script, obstacle inflation, figure 5.3), so the planner can treat the robot as a point. The
+result is the boolean array \thema{free}. This part is given; RViz shows the inflated walls in cyan.
 
-\begin{script}{section 5.1.2, reactive obstacle avoidance, (5.1), (5.2) and figure 5.6}
-\begin{equation*}
-  f_1(\phi_i) = \tfrac12\bigl(\cos(2\phi_i) + 1\bigr), \qquad
-  f_2(r_i) = 1 - \frac{1}{1 + e^{-5 r_i + 5}}, \qquad
-  v = v_{max} \cdot \frac{d}{d_{max}} \quad (d < d_{max})
-\end{equation*}
-\(f_1\) is 1 straight ahead and 0 at \(\pm90^\circ\). \(f_2\) is about 1 for an obstacle at the robot, 0.5 at
-1\,m, about 0 from 2\,m on. \(d\) is the distance to the nearest obstacle in the direction of travel.
-\end{script}
+\paragraph{Algorithm.} The tree starts at the robot. In each iteration the RRT draws a random point \(\q{rand}\)
+and finds the tree node nearest to it. From that node it moves at most \(\delta\) towards \(\q{rand}\). If this
+segment is collision-free, its end point \(\q{new}\) becomes a new node, and the node it started from becomes
+its parent (\cref{fig:round}). When a new node is within \(\delta\) of the goal and the segment to the goal is
+free, the goal is added and the search stops. The path is found by following the parents from the goal back to
+the start.
 
-\(f_2\) says how close an obstacle is; \(1 - f_2\) how free the beam is. The node weighs each beam with
-\(w_i = f_1(\phi_i)\,(1 - f_2(r_i))\), so the sum points to the free space ahead:
-\begin{equation*}
-  \alpha = \operatorname{atan2}\Bigl(\sum_i \sin(\phi_i)\, w_i,\ \sum_i \cos(\phi_i)\, w_i\Bigr), \qquad
-  \omega = k_\text{turn}\, \alpha .
-\end{equation*}
-Beams behind the robot (\(|\phi_i| > 90^\circ\)) get \(f_1 = 0\).
+Random samples fall mostly into large empty regions, and the node nearest to such a sample lies at the boundary
+of the tree. The tree therefore grows into unexplored space first (Voronoi bias). Reference: S.\,M.~LaValle,
+\emph{Rapidly-exploring random trees: a new tool for path planning}, Iowa State University, 1998.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1.15cm, y=1.15cm, font=\footnotesize,
+      dot/.style={circle, fill=black!70, inner sep=1.6pt}]
+    \fill[black!50] (3.3,-2.1) rectangle (4.1,-1.3);
+    \coordinate (n0) at (0,0);    \coordinate (n1) at (1.2,0.6);  \coordinate (n2) at (0.9,-0.9);
+    \coordinate (n3) at (2.4,0.9); \coordinate (n4) at (2.0,-1.4); \coordinate (r) at (4.6,-0.2);
+    \coordinate (n5) at (3.29,0.455);
+    \draw[black!45, line width=0.8pt] (n0) -- (n1) -- (n3) (n0) -- (n2) -- (n4);
+    \draw[dashed, black!45] (n5) -- (r);
+    \draw[ohmred, line width=1.2pt] (n3) -- (n5);
+    \foreach \n/\pos in {0/left, 1/above, 2/left, 3/above, 4/below} \node[dot, label=\pos:{\(\n\)}] at (n\n) {};
+    \node[circle, draw=black!70, inner sep=1.8pt, label=right:{\(\q{rand}\)}] at (r) {};
+    \node[circle, fill=ohmred, inner sep=1.8pt, label={[ohmred]above right:{\(\q{new}\) = node 5}}] at (n5) {};
+    \draw[decorate, decoration={brace, amplitude=3pt, mirror}, ohmred] ($(n3)+(0.05,-0.12)$) -- ($(n5)+(0.05,-0.12)$)
+      node[midway, below left=1pt, ohmred] {\(\delta\)};
+    \node[black!60, align=left, font=\scriptsize] at (3.7,-2.45) {wall: a segment into it is rejected};
+    \node[anchor=west, black!70] at (-0.4,-2.1) {\(i_\text{near} = 3\)};
+    \node[anchor=north west] at (5.8,1.0) {\small
+      \begin{tabular}{@{}l|cccccc@{}}
+        \thema{i} & 0 & 1 & 2 & 3 & 4 & \color{ohmred}5 \\ \midrule
+        \thema{parent[i]} & \(-1\) & 0 & 0 & 1 & 2 & \color{ohmred}3
+      \end{tabular}};
+    \node[anchor=north west, align=left, font=\scriptsize, black!70] at (5.8,0.0) {backtrack from node 5:\\
+      5 \(\to\) 3 \(\to\) 1 \(\to\) 0, reversed:\\ 0, 1, 3, 5};
+  \end{tikzpicture}
+  \caption{One iteration of the RRT. Node 3 is nearest to \(\q{rand}\). A step of length \(\delta\) towards
+    \(\q{rand}\) gives \(\q{new}\), which becomes node 5 with parent 3. Right: the array \thema{parent}.}
+  \label{fig:round}
+\end{figure}
+
+\paragraph{Data structure.} \thema{nodes} is an \(N \times 2\) numpy array of points in the order they were
+added; \thema{nodes[0]} is the start. \thema{parent[i]} is the index of the parent of node \(i\), and
+\thema{parent[0] = -1}. The first \thema{n} rows hold the current tree; the next node goes into row \thema{n}.
+
+\begin{pseudo}{rrt}
+\begin{algorithmic}[1]
+\Function{rrt}{$\q{start}$, $\q{goal}$}
+  \State nodes$[0] \gets \q{start}$, \ parent$[0] \gets -1$, \ $n \gets 1$, \ reached $\gets -1$
+  \For{$k \gets 1$ \textbf{to} iterations}
+    \State $\q{rand} \gets$ \Call{sample}{} \Comment{1.1}
+    \State $i_\text{near} \gets$ \Call{nearest}{nodes$[0..n)$, $\q{rand}$} \Comment{1.2}
+    \State $\q{new} \gets$ \Call{steer}{nodes$[i_\text{near}]$, $\q{rand}$, $\delta$} \Comment{1.3}
+    \If{\textbf{not} \Call{collision\_free}{nodes$[i_\text{near}]$, $\q{new}$}} \Comment{1.4}
+      \State \textbf{continue}
+    \EndIf
+    \State nodes$[n] \gets \q{new}$, \ parent$[n] \gets i_\text{near}$, \ $n \gets n + 1$ \Comment{1.5}
+    \If{$\norm{\q{new} - \q{goal}} \le \delta$ \textbf{and} \Call{collision\_free}{$\q{new}$, $\q{goal}$}} \Comment{1.5}
+      \State nodes$[n] \gets \q{goal}$, \ parent$[n] \gets n - 1$, \ reached $\gets n$, \ $n \gets n + 1$
+      \State \textbf{break}
+    \EndIf
+  \EndFor
+  \State \Return \Call{backtrack}{nodes, parent, reached} \Comment{1.6}
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{pseudo}{sample}
+\begin{algorithmic}[1]
+\Function{sample}{rng, bounds, $\q{goal}$, $p_\text{goal}$}
+  \If{a random number in $[0, 1)$ is below $p_\text{goal}$}
+    \State \Return $\q{goal}$
+  \EndIf
+  \State \Return $(x, y)$ with $x$ uniform in $[x_\text{min}, x_\text{max})$ and $y$ uniform in
+    $[y_\text{min}, y_\text{max})$
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
 
 \begin{todo}{1.1}
-\datei{reactive.py}, \thema{weights(angles, ranges)}: the arrays \thema{f1} and \thema{f2}, one value per beam.
+\datei{rrt.py}, \thema{sample(rng, bounds, goal, goal\_bias)}: \thema{rng.random()} returns a number in
+\([0, 1)\), \thema{rng.uniform(a, b)} a number in \([a, b)\).
 \end{todo}
+
+\begin{pseudo}{nearest and steer}
+\begin{algorithmic}[1]
+\Function{nearest}{nodes, $q$}
+  \State \Return the index $i$ with the smallest $\norm{\text{nodes}[i] - q}$
+\EndFunction
+\Statex
+\Function{steer}{$q_\text{near}$, $q$, $\delta$}
+  \State $d \gets \norm{q - q_\text{near}}$
+  \If{$d \le \delta$}
+    \State \Return $q$
+  \EndIf
+  \State \Return $q_\text{near} + \delta \cdot (q - q_\text{near}) / d$
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
 
 \begin{todo}{1.2}
-\datei{reactive.py}, \thema{steer(...)}: \thema{alpha} from the two weighted sums; \thema{d} the smallest
-range of the beams within \(\pm30^\circ\) ahead minus the robot's radius 0.21\,m; \thema{v} after (5.2), at most
-\(v_{max}\), never below 0. The goal term \thema{gx}, \thema{gy} is 0 for now.
+\datei{rrt.py}, \thema{nearest(nodes, point)}: compute all distances at once with \thema{np.hypot}, then use
+\thema{np.argmin}. This runs in every iteration on up to several thousand nodes, so do not use a Python loop.
 \end{todo}
 
-\paragraph{First run.} No goal: the robot only avoids. Let it drive for two minutes.
+\begin{todo}{1.3}
+\datei{rrt.py}, \thema{steer(near, point, step)}: \thema{dx}, \thema{dy} and \thema{d} are given.
+\end{todo}
 
-\paragraph{Second run.} Now the goal pulls. It counts as one more beam towards the goal with the weight
-\thema{goal\_weight} (a free beam straight ahead has the weight 1, there are 180 beams ahead):
-\begin{lstlisting}
-ros2 run ohm_navigation nav_node.py --ros-args -p task:=1 -p goal_weight:=10.0
-\end{lstlisting}
-Then try \thema{goal\_weight:=30.0}. Fill in \cref{tab:reactive}.
+\begin{pseudo}{collision\_free}
+\begin{algorithmic}[1]
+\Function{collision\_free}{$a$, $b$, free, grid}
+  \State $n \gets \lceil \norm{b - a} / (\text{resolution} / 2) \rceil + 1$
+  \For{$t$ in $n$ evenly spaced values from 0 to 1}
+    \State cell $\gets$ the cell of the point $a + t\,(b - a)$
+    \If{cell is outside the map \textbf{or not} free[cell]}
+      \State \Return false
+    \EndIf
+  \EndFor
+  \State \Return true
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{1.4}
+\datei{rrt.py}, \thema{collision\_free(a, b, free, grid)}: \thema{np.linspace(0.0, 1.0, n)} gives the values of
+\(t\), \thema{grid.cell(x, y)} the cell of a point, \thema{grid.inside(*cell)} whether the cell is on the map.
+\end{todo}
+
+\begin{todo}{1.5}
+\datei{rrt.py}, \thema{rrt(...)}: the lines marked 1.5 in the pseudo code. \thema{math.dist(a, b)} is
+\(\norm{a - b}\).
+\end{todo}
+
+\begin{pseudo}{backtrack}
+\begin{algorithmic}[1]
+\Function{backtrack}{nodes, parent, goal}
+  \State path $\gets [\,]$, \ $i \gets$ goal
+  \While{$i \ne -1$}
+    \State append nodes$[i]$ to path, \ $i \gets$ parent$[i]$
+  \EndWhile
+  \State \Return path reversed
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{1.6}
+\datei{rrt.py}, \thema{backtrack(nodes, parent, goal)}: append each point as a tuple of two floats. If the goal
+was not reached, \thema{goal} is \(-1\) and the path stays empty.
+\end{todo}
+
+Start the node with \thema{task:=1}. It plans once; the robot does not move. RViz animates the tree in the order
+the nodes were added over 4\,s and then shows the path. Terminal 2 prints the number of iterations, the number
+of nodes, the path length and the planning time. Without a seed every run gives a different tree;
+\thema{-p seed:=3} makes it repeatable. Fill in \cref{tab:rrt}. Under \emph{route} write \textbf{O} if the path
+passes through the opening between the two upper left rooms, \textbf{D} if it goes through the doors and the
+corridor.
 
 \begin{table}[ht]\centering
-\renewcommand{\arraystretch}{1.4}
-\caption{Reactive, one minute each. Fill in.}
-\label{tab:reactive}
-\begin{tabular}{@{}p{3.2cm}p{2.3cm}p{2.5cm}p{2.0cm}p{3.6cm}@{}}
+\renewcommand{\arraystretch}{1.35}
+\caption{RRT with the default parameters. Values from terminal 2.}
+\label{tab:rrt}
+\begin{tabular}{@{}p{3.0cm}p{1.8cm}p{1.6cm}p{1.9cm}p{1.3cm}p{2.0cm}@{}}
 \toprule
-\thema{goal\_weight} & driven in m & nearest echo in m & contacts & where it ends up \\
+ & iterations & nodes & path in m & ms & route \\
 \midrule
-0 & & & & \\
-10 & & & & \\
-30 & & & & \\
+\thema{seed:=1} & & & & & \\
+\thema{seed:=2} & & & & & \\
+\thema{seed:=3} & & & & & \\
+\thema{seed:=4} & & & & & \\
+\thema{seed:=5} & & & & & \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{itemize}
-  \item Without a goal: which rooms does the robot visit in two minutes? Why does it not leave them?
-  \item With the goal: where does the robot stop? Why does it stop there, although the goal is only a few metres
-        away? Which method of the script has the same problem?
-  \item A wall stands exactly perpendicular in front of the robot, nothing else is near. What are \(\alpha\) and
-        \(v\) when the robot gets close? What does the robot do?
+  \item Watch the tree grow. Why does it reach the far rooms before it has filled the start room?
+  \item The paths are about 26\,m to 38\,m long; the shortest path is about 22\,m. Why does the RRT not find the
+        shortest path, and why is the path different for every seed?
+  \item Why does \thema{collision\_free} check a point every half cell and not only the two end points?
 \end{itemize}
 
-\expected[No goal, two minutes, red the path. Red dot: start, green: goal.]{wander}
-
-\expected[\thema{goal\_weight:=10.0}, one minute.]{goal}
+\expected[\thema{-p seed:=1}. Tree edges from blue (first) to red (last); amber: path.]{tree}
 
 \begin{checkpoint}
-\thema{python3 check.py 1} passes and \cref{tab:reactive} is filled in.
+\thema{python3 check.py 1} passes and \cref{tab:rrt} is filled in. With \thema{seed:=1} the reference solution
+needs 2093 iterations and 775 nodes. Your numbers differ if your code draws the random numbers in a different
+order.
 \end{checkpoint}
 
 \clearpage
-\section{Task 2: Dijkstra on the grid\minutes{60}}
+\section{Task 2: follow a path\minutes{65}}
 \label{sec:task2}
-\running{}{-p task:=2}
+Task 2 has three steps. The robot first drives to a single point (2.1), then follows given test paths (2.2), and
+finally the path of your RRT (2.3). Each step uses the functions of the step before.
 
-The map is an occupancy grid. Every free cell is a node of a graph, connected to its 8 neighbours: an edge
-of 0.1\,m straight, \(0.1\sqrt2\)\,m diagonal (script, figure 5.13).
+\subsection*{2.1 Drive to a point}
+\running{}{-p task:=2 -p path:=point}
 
-\paragraph{Inflation.} The robot is no point: it is a circle of radius 0.21\,m. Grow every wall by the radius
-(and a margin, together 0.4\,m), then the centre of the robot may go wherever the grown map is free
-(script, obstacle inflation, figure 5.3). On a grid this is a dilation: shift the map by every offset inside a
-disc of the radius and combine all shifted copies with \emph{or}.
-
-\begin{todo}{2.1}
-\datei{planner.py}, \thema{inflate(occupied, radius, resolution)}: for every offset with
-\(\Delta_\text{row}^2 + \Delta_\text{col}^2 \le\) \thema{r2}, or the shifted map onto \thema{inflated}.
-\thema{shift(occupied, d\_row, d\_col)} is given.
-\end{todo}
-
-\begin{script}{section 5.1.3, Dijkstra's algorithm}
-\begin{enumerate}[label=\arabic*.]
-  \item All nodes get the cost \(\infty\), the start 0. No node has a predecessor.
-  \item While unvisited nodes remain, take the node with the smallest cost, and
-  \begin{enumerate}[label=\alph*)]
-    \item record it as visited;
-    \item for all unvisited neighbours compute \(c = c_v + c_i\): its cost plus the edge;
-    \item if that is smaller than the neighbour's cost, it is the new cost and the node its predecessor.
-  \end{enumerate}
-\end{enumerate}
-Stop when the goal is taken. The path is read backwards from the goal along the predecessors.
+\begin{script}{section 5.1.3, reaching a single goal point}
+With \(\phi_z\) the direction to the goal and \(\phi_r\) the heading of the robot, the robot has to turn by
+\(\Delta\phi = \phi_z - \phi_r\).
 \end{script}
 
-``The node with the smallest cost'' is a priority queue. Python's \thema{heapq} is one: a list of entries
-\thema{(cost, cell)}, and \thema{heappop} returns the smallest. A cell can be in the queue more than once (each
-time its cost went down). The first time it comes out it is finished: \thema{closed}. Later entries of a closed
-cell are old ones; skip them.
-
-\begin{todo}{2.2}
-\datei{planner.py}, \thema{dijkstra(...)}: pop the smallest entry; skip it if its cell is closed; close the
-cell; stop at the goal. (Steps 2 and 2a.)
-\end{todo}
-
-\begin{todo}{2.3}
-\datei{planner.py}, \thema{dijkstra(...)}: relax the neighbour \thema{nb}: the new cost, and if it is
-smaller, the cost, the parent and a new entry in the queue with the priority \thema{new + h(nb)}. \thema{h} is
-0 for now. (Steps 2b and 2c.)
-\end{todo}
-
-\begin{todo}{2.4}
-\datei{planner.py}, \thema{backtrack(parent, start, goal)}: from the goal along \thema{parent} to the start,
-then turn the list round.
-\end{todo}
-
-Start the node with \thema{task:=2}. It plans once and the robot stands. RViz shows the closed cells in the
-order Dijkstra closed them, for 4\,s, then the path. Terminal 2 prints the numbers. Set other goals with
-\emph{2D Goal Pose}. Then plan with other radii (\thema{-p radius:=0.21}, and so on). Fill in \cref{tab:plan}.
-
-\begin{table}[ht]\centering
-\renewcommand{\arraystretch}{1.4}
-\caption{Dijkstra from the start to the goal. Fill in from terminal 2.}
-\label{tab:plan}
-\begin{tabular}{@{}p{2.6cm}p{2.4cm}p{2.6cm}p{2.0cm}p{4.2cm}@{}}
-\toprule
-\thema{radius} in m & path in m & cells closed & ms & which way \\
-\midrule
-0.21 & & & & \\
-0.4 & & & & \\
-0.5 & & & & \\
-0.8 & & & & \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{itemize}
-  \item How do the closed cells grow in RViz? Why in this shape?
-  \item The path runs along the cyan border, close to the walls. Why is that the shortest path? Would you drive
-        it with a real robot?
-  \item From which radius on does the 1\,m opening close? Compute it, then check it.
-  \item Why does the loop stop when the goal comes out of the queue, and not when it first goes in?
-\end{itemize}
-
-\expected[Blue to red: the cells Dijkstra closed, by their cost (in blocks of 0.5\,m); green: the path.]{dijkstra}
-
-\begin{checkpoint}
-\thema{python3 check.py 2} passes. Dijkstra closes about 16\,000 of the 35\,000 cells and finds 22\,m through the
-opening and the door of the upper middle room.
-\end{checkpoint}
-
-\clearpage
-\section{Task 3: drive the path\minutes{45}}
-\label{sec:task3}
-\running{}{-p task:=3 \textsf{, then terminal 1 with} blocked:=true}
-
-\begin{script}{section 5.1.3, reaching a single goal point and following a trajectory, figure 5.11}
-The direction to the goal \(\phi_z\), the heading of the robot \(\phi_r\):
-\(\Delta\phi = \phi_z - \phi_r\) is the turn the robot has to make. Carrot chasing: the robot always drives
-towards a point a little ahead on the path, the carrot; before it gets there, the next one is chosen.
-\end{script}
-
-The node picks the carrot: the first point of the path at least \thema{lookahead} = 0.3\,m from the robot. You
-drive towards it:
+The robot drives towards a target \((x_t, y_t)\) with
 \begin{equation*}
-  \Delta\phi = \operatorname{wrap}\bigl(\operatorname{atan2}(y_c - y,\ x_c - x) - \phi_r\bigr), \qquad
+  \Delta\phi = \operatorname{wrap}\bigl(\operatorname{atan2}(y_t - y,\ x_t - x) - \phi_r\bigr), \qquad
   \omega = k_\text{turn}\,\Delta\phi, \qquad v = v_{max}\,\max\bigl(\cos\Delta\phi,\ 0\bigr).
 \end{equation*}
-\(\operatorname{wrap}\) brings the angle into \((-\pi, \pi]\). The node also takes the smaller of this \(v\)
-and the \(v\) of your reactive (5.2): it never drives faster than the free way ahead allows.
+\(\operatorname{wrap}\) maps the angle to \((-\pi, \pi]\). The factor \(\cos\Delta\phi\) slows the robot down while
+it is not facing the target; for \(|\Delta\phi| \ge 90^\circ\) it turns on the spot.
 
-\begin{todo}{3.1}
-\datei{follow.py}, \thema{drive\_to(pose, target, v\_max, k\_turn)}: \thema{v} and \thema{omega} after the
-equation above.
+\begin{todo}{2.1}
+\datei{follow.py}, \thema{drive\_to(pose, target, v\_max, k\_turn)}: \thema{v} and \thema{omega} from the
+equation above. \thema{wrap} is given.
 \end{todo}
 
-Run it. The robot should drive to the goal without a contact.
+The node drives the robot to the point \((6.5, 11.5)\) and stops 0.15\,m before it. \emph{2D Goal Pose} in RViz
+sets a new point; terminal 2 prints its coordinates. Fill in \cref{tab:point}.
 
-\paragraph{The map is wrong.} Stop terminal 1 and start it again with a pallet the map does not know:
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.35}
+\caption{Task 2.1. Values from terminals 1 and 2; \emph{direct} is the straight-line distance to the point.}
+\label{tab:point}
+\begin{tabular}{@{}p{4.6cm}p{2.2cm}p{2.2cm}p{2.2cm}p{1.8cm}@{}}
+\toprule
+point & time in s & driven in m & direct in m & contacts \\
+\midrule
+\((6.5, 11.5)\) & & & & \\
+behind the robot: & & & & \\
+in the upper middle room: & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Why does the robot drive an arc to \((6.5, 11.5)\) and not a straight line? What would happen with
+        \(v = v_{max}\) instead of \(v_{max}\cos\Delta\phi\)?
+  \item What happens with the point in the upper middle room? Which information does \thema{drive\_to} not use?
+  \item Set \thema{ros2 param set /nav k\_turn 0.5} and a point behind the robot. How does the motion change?
+\end{itemize}
+
+\expected[\thema{path:=point}. Dashed: straight line to the point, red: driven.]{point}
+
+\subsection*{2.2 Follow a path}
+\running{}{-p task:=2 -p path:=square}
+
+\begin{script}{section 5.1.3, following a trajectory, figure 5.11}
+For carrot chasing the robot always drives towards a point a short distance ahead on the path, the carrot. The
+carrot moves on before the robot reaches it.
+\end{script}
+
+The node resamples the path with one point every 5\,cm (\thema{resample}, given). The controller keeps two
+indices into this list: \emph{closest}, the point nearest to the robot, and \emph{carrot}, the first point at
+least \(L\) away from the robot. The robot drives to the carrot with your \thema{drive\_to}. The closest point is
+searched only in a window of 40 points (2\,m) starting at the previous one. This keeps the index from moving
+backwards or jumping to a later part of the path that passes nearby.
+
+\begin{pseudo}{carrot}
+\begin{algorithmic}[1]
+\Function{carrot}{path $p_0, \dots, p_m$, $(x, y)$, $L$, index}
+  \State closest $\gets$ the $i$ in $[\text{index}, \text{index} + 40)$ with the smallest $\norm{p_i - (x, y)}$
+  \State $c \gets$ closest
+  \While{$c < m$ \textbf{and} $\norm{p_c - (x, y)} < L$}
+    \State $c \gets c + 1$
+  \EndWhile
+  \State \Return closest, $c$
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{2.2}
+\datei{follow.py}, \thema{carrot(path, pose, lookahead, index)}: \thema{window} is given.
+\thema{min(window, key=lambda i: ...)} returns the \(i\) in the window with the smallest value of \thema{...}.
+\end{todo}
+
+The node has three test paths in the upper left room: \thema{sine}, \thema{square} and \thema{eight}
+(\datei{ohm\_navigation/shapes.py}). All start at the spawn point of the robot. If the robot is somewhere else,
+the path begins with a straight line from the robot to its start. Square and eight end where they start. At the
+end of the path terminal 2 prints the time and the mean and maximum distance of the robot to the path.
+
+Change the path and the lookahead while the node runs; each change starts the path again:
+\begin{lstlisting}
+ros2 param set /nav lookahead 1.0
+\end{lstlisting}
+\begin{lstlisting}
+ros2 param set /nav path eight
+\end{lstlisting}
+Fill in \cref{tab:shapes}.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.35}
+\caption{Task 2.2. Values from terminals 1 and 2; mean and max distance of the robot to the path.}
+\label{tab:shapes}
+\begin{tabular}{@{}p{2.2cm}p{2.2cm}p{2.2cm}p{2.4cm}p{2.4cm}p{1.8cm}@{}}
+\toprule
+\thema{path} & \thema{lookahead} & time in s & mean in m & max in m & contacts \\
+\midrule
+\thema{square} & 0.2 & & & & \\
+\thema{square} & 0.5 & & & & \\
+\thema{square} & 1.0 & & & & \\
+\thema{eight} & 0.5 & & & & \\
+\thema{eight} & 1.0 & & & & \\
+\thema{sine} & 0.5 & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Square: what does the robot do at the corners with lookahead 0.2 and with 1.0? Which lookahead gives
+        the smallest distance to the path, which the shortest time?
+  \item Try lookahead 2.0 on the square. Why does the robot not reach the end? Compare \(L\) with the size of
+        the square.
+  \item The eight crosses itself. Why does the closest point not jump to the other branch at the crossing?
+  \item The eight is longer than the square and curved everywhere. Why is the distance to the path still smaller
+        than on the square?
+\end{itemize}
+
+\expected[Lookahead 0.5. Green: test path, red: driven.]{shapes}
+
+\subsection*{2.3 Follow the RRT path}
+\running{}{-p task:=2 -p seed:=1 \textsf{, later terminal 1 with} blocked:=true}
+
+The RRT path consists of short random edges and zigzags. The shortcut removes the detours: from the current point,
+the next point of the short path is the farthest later point that can be reached in a straight line. The node
+uses your \thema{collision\_free} from task 1 as the function \thema{visible}.
+
+\begin{pseudo}{shortcut}
+\begin{algorithmic}[1]
+\Function{shortcut}{$p_0, \dots, p_m$, visible}
+  \State out $\gets [p_0]$, \ $i \gets 0$
+  \While{$i < m$}
+    \State $j \gets m$
+    \While{$j > i + 1$ \textbf{and not} visible($p_i$, $p_j$)}
+      \State $j \gets j - 1$
+    \EndWhile
+    \State append $p_j$ to out, \ $i \gets j$
+  \EndWhile
+  \State \Return out
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{2.3}
+\datei{follow.py}, \thema{shortcut(path, visible)}: the two loops. \(p_{i+1}\) needs no check because it is
+connected to \(p_i\) by a tree edge.
+\end{todo}
+
+\thema{path:=rrt} is the default. Restart terminal 1 so that the robot is at its spawn point, then run the node
+with \thema{-p seed:=1}. The robot should reach the goal without wall contacts. Then run it with
+\thema{-p shortcut:=false}, which drives the unshortened RRT path. The last row of \cref{tab:drive} is filled in at
+the end of task 3.
+
+\paragraph{Unknown obstacle.} Restart terminal 1 with a pallet that is not in the map:
 \begin{lstlisting}
 ros2 launch ohm_navigation navigation.launch.py blocked:=true
 \end{lstlisting}
-The path leads through the door it blocks. The node now writes every echo of the scan into the grid that no
-wall of the map explains, grows those cells by the radius, and plans again when the rest of the path runs
-through one of them. For that it needs the echoes as points in the hall.
-
-\begin{todo}{3.2}
-\datei{follow.py}, \thema{scan\_points(pose, angles, ranges, range\_max)}: \(x + r_i\cos(\phi_r + \phi_i)\) and
-\(y + r_i\sin(\phi_r + \phi_i)\) for all beams with an echo.
-\end{todo}
-
-Fill in \cref{tab:drive}.
+The planned path leads through the blocked door. The node marks scan points that do not belong to a wall of the
+map as occupied, inflates them by the robot radius, and calls your RRT again when the rest of the path crosses
+such a cell. If the RRT does not reach the goal, the node grows a new tree after 2\,s, up to five times.
 
 \begin{table}[ht]\centering
-\renewcommand{\arraystretch}{1.4}
-\caption{Task 3, from the start to the goal. Fill in from terminals 1 and 2.}
+\renewcommand{\arraystretch}{1.35}
+\caption{Task 2.3 with \thema{seed:=1}. Values from terminals 1 and 2.}
 \label{tab:drive}
-\begin{tabular}{@{}p{3.0cm}p{1.8cm}p{2.0cm}p{2.0cm}p{2.2cm}p{2.2cm}@{}}
+\begin{tabular}{@{}p{3.4cm}p{1.6cm}p{1.8cm}p{1.9cm}p{1.6cm}p{1.6cm}p{1.5cm}@{}}
 \toprule
- & time in s & driven in m & planned in m & new plans & nearest echo \\
+ & time in s & driven in m & path in m & new plans & nearest echo & contacts \\
 \midrule
-no pallet & & & & & \\
-\thema{blocked:=true} & & & & & \\
+defaults & & & & & & \\
+\thema{shortcut:=false} & & & & & & \\
+\thema{blocked:=true} & & & & & & \\
+your choice (task 3) & & & & & & \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{itemize}
-  \item Why is the path driven a little shorter than the path planned, without the pallet?
-  \item With the pallet: when does the robot see it first? Why does it plan again and again, and not only once?
-  \item The new path first leads round the pallet through the same door. Why? What does the planner assume
-        about cells it has never seen?
-  \item What would the robot do if someone took the pallet away after it had turned round?
+  \item How much shorter is the path after the shortcut? Why can the shortcut not turn a path through the doors
+        into one through the opening?
+  \item Without the shortcut the robot takes longer, although \(v_{max}\) is the same. Why?
+  \item With the pallet: when does the scan first see it? Why does the node plan several times and not only once?
+        What does the planner assume about cells the scan has not seen yet?
 \end{itemize}
 
-\expected[Without the pallet. Green: the path, red: driven.]{follow}
+\expected[\thema{-p seed:=1}. Amber: RRT path, green: after the shortcut, red: driven.]{follow}
 
-\expected[\thema{blocked:=true}. Amber: the pallet, violet: what the laser wrote into the grid; dashed: the
-  first plan, solid: the last.]{blocked}
+\expected[\thema{blocked:=true}, \thema{-p seed:=1}. Amber: pallet, violet: cells marked from the scan;
+  dashed: first plan, solid: last plan.]{blocked}
 
 \begin{checkpoint}
-\thema{python3 check.py 3} passes and \cref{tab:drive} is filled in.
+\thema{python3 check.py 2} passes, \cref{tab:point,tab:shapes} and the first three rows of \cref{tab:drive} are
+filled in.
 \end{checkpoint}
 
 \clearpage
-\section{Extra task: A*\hfill{\normalsize\mdseries\color{ohmgrey}if time is left}}
-\label{sec:extra}
-\running{}{-p task:=2 -p astar:=true}
+\section{Task 3: tune the RRT\minutes{35}}
+\label{sec:task3}
+\running{}{-p task:=1 -p seed:=1}
 
-Dijkstra closes cells in every direction, also away from the goal. A* takes out of the queue the cell with the
-smallest \(f = c + h\): the cost so far plus an estimate \(h\) of the cost to the goal (script, A*). The
-Euclidean distance (5.6) is never longer than the real way, so the path stays the shortest. In your code
-\(h\) is the function \thema{h} of 2.3: with \thema{astar:=true} the node passes your estimate.
+The node accepts new parameter values while it runs and plans again after each change. Set them from
+terminal 3, for example:
+\begin{lstlisting}
+ros2 param set /nav step 0.2
+\end{lstlisting}
+\begin{lstlisting}
+ros2 param set /nav seed 2
+\end{lstlisting}
+Terminal 2 prints the new value and the result of the new plan. The parameters of the RRT:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+parameter & default & meaning \\
+\midrule
+\thema{step} & 0.5 & maximum edge length \(\delta\) in m \\
+\thema{goal\_bias} & 0.05 & probability \(p_\text{goal}\) that a sample is the goal \\
+\thema{iterations} & 10000 & maximum number of iterations \\
+\thema{radius} & 0.4 & inflation of the walls in m \\
+\thema{seed} & \(-1\) & seed of the random numbers, \(-1\) = a new one for every plan \\
+\bottomrule
+\end{tabular}
+\end{center}
 
-\begin{todo}{Z.1}
-\datei{planner.py}, \thema{distance(cell, goal, resolution)}: the Euclidean distance between the two cells,
-in m.
-\end{todo}
+\paragraph{Edge length.} Measure each value of \thema{step} with the seeds 1, 2 and 3; all other parameters
+keep their defaults. In each cell of \cref{tab:step} write the number of iterations, the path length after the
+shortcut and the route (\textbf{O} or \textbf{D} as in task 1), for example \thema{2093 / 25.0 / O}. Write a dash
+if no path was found.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.45}
+\caption{Edge length \thema{step}. Iterations / path after the shortcut in m / route.}
+\label{tab:step}
+\begin{tabular}{@{}p{3.2cm}p{3.4cm}p{3.4cm}p{3.4cm}@{}}
+\toprule
+\thema{step} & \thema{seed} 1 & \thema{seed} 2 & \thema{seed} 3 \\
+\midrule
+0.1 & & & \\
+0.2 & & & \\
+0.5 & & & \\
+1.0 & & & \\
+2.0 & & & \\
+5.0 & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{itemize}
-  \item Compare the cells closed and the ms with \cref{tab:plan} (radius 0.4). Is the path the same?
-  \item Set a goal in the lower left room with \emph{2D Goal Pose}. Where does A* save the least? Why?
-  \item What happens with \(h\) ten times too large (forget the resolution)? Try it.
+  \item Small \thema{step}: why does the RRT need more iterations, and why does it fail with 0.1\,m? Look at
+        the planning time as well.
+  \item Large \thema{step}: which route do the paths take? Why does a long edge rarely pass the opening, which
+        leaves only 0.2\,m between the inflated walls?
 \end{itemize}
 
-\expected[\thema{astar:=true}.]{astar}
+\paragraph{Other parameters.} Set \thema{step} back to 0.5. Change one parameter at a time, measure it with the
+seeds 1, 2 and 3, and set it back to its default before the next row of \cref{tab:other}.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.45}
+\caption{Other parameters with \thema{step} 0.5. Iterations / path after the shortcut in m / route.}
+\label{tab:other}
+\begin{tabular}{@{}p{3.2cm}p{3.4cm}p{3.4cm}p{3.4cm}@{}}
+\toprule
+ & \thema{seed} 1 & \thema{seed} 2 & \thema{seed} 3 \\
+\midrule
+\thema{goal\_bias} 0.0 & & & \\
+\thema{goal\_bias} 0.5 & & & \\
+\thema{goal\_bias} 1.0 & & & \\
+\thema{iterations} 2000 & & & \\
+\thema{radius} 0.3 & & & \\
+\thema{radius} 0.5 & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item How many nodes does the tree have with \thema{goal\_bias} 1.0, and why? The RRT also works with
+        \thema{goal\_bias} 0.0. Why is a small goal bias still useful, and why does a large one slow the
+        search down?
+  \item With \thema{iterations} 2000 the RRT finds no path. Does that mean there is none? What does the node
+        do in task 2 when the RRT fails?
+  \item What does \thema{radius} 0.5 change at the opening? A real robot does not know its pose exactly. What can
+        happen with \thema{radius} 0.3?
+\end{itemize}
+
+\paragraph{Your choice.} Choose the parameters you consider best for this hall and give a reason. Restart
+terminal 1 so that the robot is at its spawn point, drive your parameters with task 2 and \thema{seed:=1}, and
+fill in the last row of \cref{tab:drive}:
+\begin{lstlisting}
+ros2 run ohm_navigation nav_node.py --ros-args -p task:=2 -p seed:=1 -p step:=...
+\end{lstlisting}
+Which \thema{step} would you choose for a hall without the narrow opening, and why?
+
+\begin{checkpoint}
+\cref{tab:step,tab:other} and the last row of \cref{tab:drive} are filled in. For comparison, the reference
+solution with \thema{seed} 1 and \thema{step} 0.2 needs 5007 iterations and finds a path of 23.1\,m through the
+opening.
+\end{checkpoint}
 
 \end{document}

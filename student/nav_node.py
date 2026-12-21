@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Lab "Navigation": the node around your code — from the laser scan and the map to a velocity command.
+"""The navigation node of the lab (given). It calls your code in rrt.py and follow.py.
 
     ros2 launch ohm_navigation navigation.launch.py                              # terminal 1
     ros2 run ohm_navigation nav_node.py --ros-args -p task:=1                    # terminal 2
 
-The node is given; the navigation it runs is yours, in `reactive.py`, `planner.py` and `follow.py` next to this
-file (ohm_navigation/navigator.py calls them).
+    task 1                plan with the RRT, the robot stands
+    task 2, path:=point   drive straight to the parameter `point` or to a point set with RViz "2D Goal Pose"
+    task 2, path:=sine    follow a test path with the carrot; also square and eight
+    task 2, path:=rrt     plan, shorten the path and follow it; plan again when the scan finds an obstacle
 
-    task 1   reactive: every scan straight to a command (reactive.py); goal_weight > 0 pulls towards the goal
-    task 2   plan: Dijkstra on the inflated map from the robot to the goal (planner.py); the robot stands
-    task 3   drive: the path by carrot chasing (follow.py), plan again when the laser finds an obstacle on it
+    ros2 param set /nav step 1.0                                                 # plans again with the new value
 
-The goal is the parameter goal (x, y in the hall); in RViz, "2D Goal Pose" sets a new one. The pose of the
-robot is the simulator's true pose (/<robot>/truth): where the robot is is not this lab's question.
-Results: /<robot>/cmd_vel, /<robot>/nav/path, /<robot>/nav/cost (the cells Dijkstra closed, coloured by their
-cost), /<robot>/nav/inflated (the map the planner uses), /<robot>/nav/markers, /<robot>/nav/info (JSON).
+Subscribes /map, /<robot>/truth, /<robot>/scan and /goal_pose (RViz "2D Goal Pose").
+Publishes /<robot>/cmd_vel and, for RViz and the monitor, /<robot>/nav/{tree, path, inflated, markers, info}.
 """
 import collections
 import json
@@ -23,53 +21,65 @@ import os
 import sys
 import time
 
-HERE = os.path.dirname(os.path.realpath(__file__))              # student/, also via the installed symlink
-for path in (HERE, os.path.dirname(HERE)):                     # your files, then the package next door
+HERE = os.path.dirname(os.path.realpath(__file__))
+for path in (HERE, os.path.dirname(HERE)):                     # student/ and the package
     if path not in sys.path:
         sys.path.insert(0, path)
 
 import numpy as np                                            # noqa: E402
 import rclpy                                                  # noqa: E402
-from geometry_msgs.msg import Point, PoseStamped, Twist       # noqa: E402
+from geometry_msgs.msg import Point, PoseStamped, Twist, Vector3   # noqa: E402
 from nav_msgs.msg import OccupancyGrid, Path                  # noqa: E402
+from rcl_interfaces.msg import ParameterDescriptor            # noqa: E402
 from rclpy.executors import ExternalShutdownException         # noqa: E402
 from rclpy.node import Node                                   # noqa: E402
 from rclpy.parameter import Parameter                         # noqa: E402
 from rclpy.qos import DurabilityPolicy, QoSProfile            # noqa: E402
 from sensor_msgs.msg import LaserScan                         # noqa: E402
-from std_msgs.msg import String                               # noqa: E402
+from std_msgs.msg import ColorRGBA, String                    # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray        # noqa: E402
 
 import follow                                                 # noqa: E402
-import planner                                                # noqa: E402
-import reactive                                               # noqa: E402
-from ohm_navigation import grid as gridmod                    # noqa: E402
-from ohm_navigation.navigator import PARAMETERS as NAV, Navigator   # noqa: E402
+import rrt                                                    # noqa: E402
+from ohm_navigation import grid as gridmod, season            # noqa: E402
+from ohm_navigation.navigator import PARAMETERS as NAV, PATHS, Navigator   # noqa: E402
 
 PARAMETERS = dict({
-    "robot": "muster",          # topics /<robot>/scan, /<robot>/truth, /<robot>/cmd_vel and /<robot>/nav/...
-    "task": 1,                  # 1 reactive, 2 plan, 3 plan and drive
-    "goal": [19.75, 13.75],     # m, the goal in the hall: G of the hall rooms
-    "animate": 4.0,             # s: Dijkstra's closed cells appear in the order they were closed; 0 = at once
+    "robot": "muster",
+    "task": 1,                  # 1 plan, 2 drive
+    "goal": [19.75, 13.75],     # m, goal of the RRT
+    "point": [6.5, 11.5],       # m, target of task 2 with path:=point
+    "animate": 4.0,             # s to show the tree growing; 0 = at once
+    "xmas": "auto",             # auto | true | false
 }, **NAV)
+NEW_PLAN = set(NAV) | {"goal", "point"}                        # a change of these starts a new plan
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+ANY = ParameterDescriptor(dynamic_typing=True)                 # accepts -p step:=1 as well as 1.0
 
 
 class NavNode(Node):
 
     def __init__(self):
         super().__init__("nav", parameter_overrides=[Parameter("use_sim_time", value=True)])
-        self.p = {name: self.declare_parameter(name, value).value for name, value in PARAMETERS.items()}
+        self.p = {name: self.declare_parameter(name, value, ANY).value for name, value in PARAMETERS.items()}
         robot, self.task = self.p["robot"], int(self.p["task"])
-        self.pose, self.nav, self.goal = None, None, tuple(float(v) for v in self.p["goal"])
-        self.run = time.time()                                   # tells the monitor that this is a new run
-        self.poses = collections.deque(maxlen=40)                # (t, pose): the scan takes the pose of its stamp
-        self.pending = None                                      # a scan newer than the newest pose
-        self.wave, self.wave_start = None, None                   # (order, plan) of the animation
+        self.kind = "rrt" if self.task == 1 else str(self.p["path"]).lower()
+        if self.kind not in PATHS:
+            raise SystemExit(f"path:={self.kind}: use one of {', '.join(PATHS)}")
+        self.xmas = season.festive(self.p["xmas"])
+        self.pose, self.nav = None, None
+        self.goal = tuple(float(v) for v in self.p["goal"])
+        self.point = tuple(float(v) for v in self.p["point"])
+        self.run = time.time()                                   # id of this run for the monitor
+        self.poses = collections.deque(maxlen=40)                # (t, pose)
+        self.pending = None                                      # scan that arrived before its pose
+        self.growth = self.grown = None                          # animation of the RRT
+        self.started, self.tick = None, 0
+        self.changed = []                                        # parameters set at runtime, not yet applied
         self.cmd = self.create_publisher(Twist, f"/{robot}/cmd_vel", 10)
         self.pub_path = self.create_publisher(Path, f"/{robot}/nav/path", LATCHED)
-        self.pub_cost = self.create_publisher(OccupancyGrid, f"/{robot}/nav/cost", LATCHED)
         self.pub_inflated = self.create_publisher(OccupancyGrid, f"/{robot}/nav/inflated", LATCHED)
+        self.pub_tree = self.create_publisher(MarkerArray, f"/{robot}/nav/tree", LATCHED)
         self.pub_markers = self.create_publisher(MarkerArray, f"/{robot}/nav/markers", 1)
         self.pub_info = self.create_publisher(String, f"/{robot}/nav/info", 10)
         self.create_subscription(PoseStamped, f"/{robot}/truth", self.on_pose, 10)
@@ -77,28 +87,39 @@ class NavNode(Node):
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal, 10)
         self.create_subscription(OccupancyGrid, "/map", self.on_map, LATCHED)
         self.create_timer(0.1, self.animate)
-        if self.task == 1:
-            self.nav = Navigator(1, gridmod.Grid(np.zeros((1, 1), dtype=bool), 1.0), self.params(), reactive, planner,
-                                 follow)
-            self.nav.state.goal = self.goal
-            pull = f", goal_weight {self.p['goal_weight']} towards {self.goal}" if self.p["goal_weight"] else ""
-            self.get_logger().info(f"task 1 reactive: v_max {self.p['v_max']} m/s, d_max {self.p['d_max']} m, "
-                                   f"k_turn {self.p['k_turn']}{pull}")
-        else:
-            self.get_logger().info(f"task {self.task}: waiting for /map, /{robot}/truth and /{robot}/scan; "
-                                   f"goal {self.goal}, radius {self.p['radius']} m"
-                                   + (", A*" if self.p["astar"] else ""))
+        self.add_post_set_parameters_callback(self.on_parameters)
+        self.get_logger().info(f"task {self.task}: waiting for /map, /{robot}/truth and /{robot}/scan; "
+                               f"{self.describe()}")
+        if self.xmas:
+            self.get_logger().info("Merry Christmas! Look at the tree in RViz.")
+
+    def describe(self) -> str:
+        p = self.p
+        drive = f"v_max {p['v_max']} m/s, k_turn {p['k_turn']}"
+        if self.kind == "point":
+            return f"path point, drive to {self.point}, {drive}"
+        if self.kind != "rrt":
+            return f"path {self.kind}, lookahead {p['lookahead']} m, {drive}"
+        seed = p["seed"] if int(p["seed"]) >= 0 else "random"
+        text = (f"goal {self.goal}, radius {p['radius']} m, RRT step {p['step']} m, goal_bias {p['goal_bias']}, "
+                f"iterations {p['iterations']}, seed {seed}")
+        if self.task == 2:
+            text += f", lookahead {p['lookahead']} m" + (", Rudolph chases the carrot" if self.xmas else "")
+        return text
 
     def params(self) -> dict:
         return {name: self.p[name] for name in NAV}
 
+    def target(self):
+        return self.point if self.kind == "point" else self.goal
+
     # ------------------------------------------------------------------ inputs
 
     def on_map(self, msg: OccupancyGrid) -> None:
-        if self.task == 1 or self.nav is not None:
+        if self.nav is not None:
             return
         grid = gridmod.from_message(msg)
-        self.nav = Navigator(self.task, grid, self.params(), reactive, planner, follow)
+        self.nav = Navigator(self.task, grid, self.params(), rrt, follow)
         self.publish_inflated()
         self.get_logger().info(f"map {grid.shape[1]} x {grid.shape[0]} cells of {grid.resolution} m, inflated by "
                                f"{self.p['radius']} m")
@@ -109,44 +130,73 @@ class NavNode(Node):
         self.pose = (msg.pose.position.x, msg.pose.position.y, math.atan2(2 * q.w * q.z, 1 - 2 * q.z * q.z))
         t = stamp(msg)
         if self.poses and t < self.poses[-1][0] - 1.0:
-            self.poses.clear()                                   # the simulator was restarted
+            self.poses.clear()                                   # simulator restarted
         self.poses.append((t, self.pose))
-        if self.nav is not None and self.task >= 2 and self.nav.state.plan is None:
+        if self.nav is not None and self.nav.state.plan is None:
             self.try_plan()
         if self.pending is not None and t >= stamp(self.pending) - 1e-6:
             scan, self.pending = self.pending, None
             self.on_scan(scan)
 
     def pose_at(self, t: float):
-        """The true pose with the stamp of the scan: the simulator stamps both from one clock, 20 times a second.
-        A scan and a pose of another moment put a wall 0.3 m beside itself while the robot turns."""
+        """The pose with the stamp of the scan. While the robot turns, a pose of another moment puts the
+        echoes 0.3 m off."""
         if not self.poses:
             return None
         found = min(self.poses, key=lambda entry: abs(entry[0] - t))
         return found[1] if abs(found[0] - t) < 0.026 else None
 
     def on_goal(self, msg: PoseStamped) -> None:
-        self.goal = (msg.pose.position.x, msg.pose.position.y)
-        self.get_logger().info(f"new goal ({self.goal[0]:.2f}, {self.goal[1]:.2f}) from RViz")
+        clicked = (round(msg.pose.position.x, 2), round(msg.pose.position.y, 2))
+        if self.kind not in ("point", "rrt"):
+            self.get_logger().info(f"path {self.kind} does not use 2D Goal Pose")
+            return
+        if self.kind == "point":
+            self.point = clicked
+        else:
+            self.goal = clicked
+        self.get_logger().info(f"new {'point' if self.kind == 'point' else 'goal'} {clicked} from RViz")
+        if self.nav is not None:
+            self.try_plan()
+
+    def on_parameters(self, parameters) -> None:
+        for p in parameters:
+            if p.name in self.p:
+                self.p[p.name] = p.value                         # animate takes effect with the next plan
+            if p.name in NEW_PLAN:
+                self.changed.append(f"{p.name} {p.value}")
+
+    def apply_parameters(self) -> None:
+        """Called by the timer, so that `ros2 param set` returns before the planning starts."""
+        self.get_logger().info("set " + ", ".join(self.changed))
+        self.changed = []
+        self.goal = tuple(float(v) for v in self.p["goal"])
+        self.point = tuple(float(v) for v in self.p["point"])
         if self.nav is None:
             return
-        self.nav.state.goal = self.goal
-        if self.task >= 2:
-            self.nav.state.plan = None
-            self.try_plan()
+        try:
+            nav = Navigator(self.task, self.nav.grid, self.params(), rrt, follow)
+        except ValueError as error:
+            self.get_logger().error(str(error))
+            return
+        self.nav, self.kind = nav, nav.kind
+        self.publish_inflated()
+        self.try_plan()
 
     def try_plan(self) -> None:
         if self.nav is None or self.pose is None:
             return
-        plan = self.nav.set_goal(self.pose, self.goal)
+        if self.task == 2:
+            self.run = time.time()                               # the monitor starts a new run
+        plan = self.nav.set_goal(self.pose, self.target())
         self.log_events()
-        self.start_wave(plan)
+        self.show_plan(plan)
 
     def on_scan(self, msg: LaserScan) -> None:
         if self.nav is None or not self.poses:
             return
         t = stamp(msg)
-        if self.poses[-1][0] < t - 1e-6:                         # its pose is not here yet
+        if self.poses[-1][0] < t - 1e-6:                         # its pose has not arrived yet
             self.pending = msg
             return
         pose = self.pose_at(t)
@@ -159,19 +209,19 @@ class NavNode(Node):
         ranges = np.minimum(ranges, msg.range_max)
         plan_before, seen_before = self.nav.state.plan, int(np.count_nonzero(self.nav.seen))
         v, omega = self.nav.control(t, pose, angles, ranges, msg.range_max)
-        self.cmd.publish(Twist(linear=_vec(v), angular=_vec(0.0, 0.0, omega)))
+        self.cmd.publish(Twist(linear=Vector3(x=float(v)), angular=Vector3(z=float(omega))))
         if self.nav.state.plan is not plan_before:
-            self.start_wave(self.nav.state.plan)
+            self.show_plan(self.nav.state.plan)
         if int(np.count_nonzero(self.nav.seen)) != seen_before:
             self.publish_inflated()
         self.log_events()
-        self.publish_markers(t, angles, ranges)
+        self.publish_markers(pose)
         s = self.nav.state
-        info = {"run": self.run, "t": t, "task": self.task, "goal": s.goal, "reached": s.reached, "replans": s.replans,
-                "v": v, "omega": omega}
+        goal = s.plan.goal if s.plan is not None and self.kind in ("point", "rrt") else None
+        info = {"run": self.run, "t": t, "task": self.task, "path": self.kind, "goal": goal, "reached": s.reached,
+                "replans": s.replans, "v": v, "omega": omega, "xmas": self.xmas}
         if s.plan is not None:
-            info.update({"length": s.plan.length, "expanded": s.plan.expanded, "ms": s.plan.ms,
-                         "found": bool(s.plan.cells)})
+            info.update({"length": s.plan.short, "nodes": s.plan.nodes, "ms": s.plan.ms, "found": s.plan.found})
         self.pub_info.publish(String(data=json.dumps(info)))
 
     def log_events(self) -> None:
@@ -179,39 +229,87 @@ class NavNode(Node):
             self.get_logger().info(line)
         self.nav.state.events.clear()
 
-    # ------------------------------------------------------------------ RViz
+    # ------------------------------------------------------------------ RViz: animation of the tree
 
-    def start_wave(self, plan) -> None:
-        """The closed cells in the order Dijkstra closed them: by cost (A*: by cost + h)."""
-        rows, cols = np.nonzero(plan.closed)
-        key = plan.cost[rows, cols]
-        if self.p["astar"]:
-            key = key + np.array([planner.distance((r, c), plan.goal, self.nav.grid.resolution)
-                                  for r, c in zip(rows, cols)])
-        order = np.argsort(key, kind="stable")
-        self.wave = (rows[order], cols[order], plan)
-        self.wave_start = None
+    def show_plan(self, plan) -> None:
+        """RRT: the edges in the order they were added, then the path. Other paths at once."""
         self.publish_path(None)
+        self.started = None
+        if plan.tree is not None:
+            self.growth = plan
+        else:
+            self.growth = self.grown = None
+            self.pub_tree.publish(MarkerArray(markers=[delete_all()]))
+            self.publish_path(plan)
         self.animate()
 
-    def animate(self) -> None:
-        if self.wave is None:
-            return
-        rows, cols, plan = self.wave
+    def share(self) -> float:
+        """Share of the animation shown so far, 0 to 1."""
         now = self.get_clock().now().nanoseconds * 1e-9
-        if self.wave_start is None:
-            self.wave_start = now
+        if self.started is None:
+            self.started = now
         span = float(self.p["animate"])
-        share = 1.0 if span <= 0 else min(1.0, (now - self.wave_start) / span)
-        k = int(round(share * len(rows)))
-        values = np.zeros(self.nav.grid.shape, dtype=np.int16)
-        if len(rows):
-            top = max(float(np.max(plan.cost[rows, cols])), 1e-9)
-            values[rows[:k], cols[:k]] = 1 + np.round(97 * plan.cost[rows[:k], cols[:k]] / top).astype(np.int16)
-        self.pub_cost.publish(self.grid_message(values))
-        if share >= 1.0:
-            self.publish_path(plan)
-            self.wave = None
+        return 1.0 if span <= 0 else min(1.0, (now - self.started) / span)
+
+    def animate(self) -> None:
+        self.tick += 1
+        if self.changed:
+            self.apply_parameters()
+        if self.growth is not None:
+            plan, share = self.growth, self.share()
+            self.publish_tree(plan, int(round(share * (len(plan.tree.nodes) - 1))))
+            if share >= 1.0:
+                self.publish_path(plan)
+                self.growth, self.grown = None, plan
+        elif self.grown is not None and self.xmas and self.tick % 5 == 0:
+            self.publish_tree(self.grown, len(self.grown.tree.nodes) - 1)       # lights blink
+
+    def publish_tree(self, plan, k: int) -> None:
+        """The first k edges of the tree, blue (first) to red (last); then the RRT path in amber."""
+        nodes, parent = plan.tree.nodes, plan.tree.parent
+        now = self.get_clock().now().to_msg()
+        edges = marker(0, "tree", Marker.LINE_LIST, now, (1.0, 1.0, 1.0, 1.0), (0.025, 0.0, 0.0))
+        dots = marker(1, "nodes", Marker.POINTS, now, (1.0, 1.0, 1.0, 1.0), (0.06, 0.06, 0.0))
+        colours = season.branch_colours(k) if self.xmas else blue_to_red(k)
+        for i in range(1, k + 1):
+            a, b = nodes[parent[i]], nodes[i]
+            r, g, bl = (float(c) for c in colours[i - 1])
+            rgba = ColorRGBA(r=r, g=g, b=bl, a=0.9)
+            edges.points += [Point(x=float(a[0]), y=float(a[1]), z=0.03), Point(x=float(b[0]), y=float(b[1]), z=0.03)]
+            edges.colors += [rgba, rgba]
+            dots.points.append(Point(x=float(b[0]), y=float(b[1]), z=0.03))
+            dots.colors.append(rgba)
+        out = [delete_all(), edges, dots]
+        grown = k >= len(nodes) - 1
+        if grown and plan.raw and plan.path is not plan.raw:
+            raw = marker(2, "rrt path", Marker.LINE_STRIP, now, (1.0, 0.75, 0.1, 0.9), (0.04, 0.0, 0.0))
+            raw.points = [Point(x=float(x), y=float(y), z=0.04) for x, y in plan.raw]
+            out.append(raw)
+        if self.xmas:
+            out += self.decorations(nodes[:k + 1], now, grown)
+        self.pub_tree.publish(MarkerArray(markers=out))
+
+    def decorations(self, nodes, now, grown) -> list:
+        out = []
+        points, colours = season.baubles(nodes)
+        if len(points):
+            balls = marker(10, "baubles", Marker.SPHERE_LIST, now, (1.0, 1.0, 1.0, 1.0), (0.2, 0.2, 0.2))
+            balls.points = [Point(x=float(x), y=float(y), z=0.12) for x, y in points]
+            balls.colors = [ColorRGBA(r=float(r), g=float(g), b=float(b), a=1.0) for r, g, b in colours]
+            out.append(balls)
+        if grown:
+            points, rgba = season.lights(nodes, self.tick // 5)
+            if len(points):
+                bulbs = marker(11, "lights", Marker.POINTS, now, (1.0, 1.0, 1.0, 1.0), (0.1, 0.1, 0.0))
+                bulbs.points = [Point(x=float(x), y=float(y), z=0.15) for x, y in points]
+                bulbs.colors = [ColorRGBA(r=float(c[0]), g=float(c[1]), b=float(c[2]), a=float(c[3])) for c in rgba]
+                out.append(bulbs)
+        top = marker(12, "star", Marker.TRIANGLE_LIST, now, season.GOLD + (1.0,), (1.0, 1.0, 1.0))
+        top.points = [Point(x=x, y=y, z=0.2) for x, y in season.star(tuple(map(float, nodes[0])))]
+        out.append(top)
+        return out
+
+    # ------------------------------------------------------------------ RViz: maps, path, markers
 
     def grid_message(self, values) -> OccupancyGrid:
         g = self.nav.grid
@@ -226,7 +324,7 @@ class NavNode(Node):
         return msg
 
     def publish_inflated(self) -> None:
-        """99 (cyan) where the planner may not go, 100 (purple) for the walls and what the laser found."""
+        """99 (cyan): not allowed for the robot centre; 100 (purple): walls and what the scan found."""
         values = np.where(self.nav.blocked, 99, 0)
         values[self.nav.grid.occupied | self.nav.seen] = 100
         self.pub_inflated.publish(self.grid_message(values))
@@ -235,32 +333,46 @@ class NavNode(Node):
         msg = Path()
         msg.header.frame_id = "map"
         msg.header.stamp = self.get_clock().now().to_msg()
-        for x, y in (plan.points if plan is not None else []):
+        for x, y in (plan.path if plan is not None else []):
             pose = PoseStamped()
             pose.header = msg.header
-            pose.pose.position.x, pose.pose.position.y = x, y
+            pose.pose.position.x, pose.pose.position.y = float(x), float(y)
             pose.pose.orientation.w = 1.0
             msg.poses.append(pose)
         self.pub_path.publish(msg)
 
-    def publish_markers(self, t, angles, ranges) -> None:
+    def publish_markers(self, pose) -> None:
         markers = MarkerArray()
         now = self.get_clock().now().to_msg()
-        goal = marker(0, "goal", Marker.CYLINDER, now, (0.1, 0.8, 0.3, 0.8), (0.3, 0.3, 0.1))
-        goal.pose.position.x, goal.pose.position.y = self.goal
-        markers.markers.append(goal)
-        x, y, phi = self.pose
         s = self.nav.state
-        if self.task == 1:                                        # the direction alpha the scan gives
-            alpha, _ = reactive.steer(angles, ranges, float(self.p["v_max"]), float(self.p["d_max"]))
-            arrow = marker(1, "alpha", Marker.ARROW, now, (0.95, 0.6, 0.1, 1.0), (0.05, 0.1, 0.1))
-            arrow.points = [Point(x=x, y=y, z=0.1),
-                            Point(x=x + math.cos(phi + alpha), y=y + math.sin(phi + alpha), z=0.1)]
-            markers.markers.append(arrow)
-        elif self.task == 3 and s.plan is not None and s.plan.cells and not s.reached:
-            cx, cy = s.plan.points[s.carrot]
+        markers.markers.append(delete_all())
+        goal = self.target() if self.kind in ("point", "rrt") else None
+        if goal is not None and self.xmas:
+            box = marker(0, "goal", Marker.CUBE, now, (0.8, 0.1, 0.1, 1.0), (0.45, 0.45, 0.35))
+            band = marker(3, "ribbon", Marker.CUBE, now, season.GOLD + (1.0,), (0.5, 0.09, 0.37))
+            cross = marker(4, "ribbon", Marker.CUBE, now, season.GOLD + (1.0,), (0.09, 0.5, 0.37))
+            for m in (box, band, cross):
+                m.pose.position.x, m.pose.position.y, m.pose.position.z = goal[0], goal[1], 0.18
+            markers.markers += [box, band, cross]
+        elif goal is not None:
+            cylinder = marker(0, "goal", Marker.CYLINDER, now, (0.1, 0.8, 0.3, 0.8), (0.3, 0.3, 0.1))
+            cylinder.pose.position.x, cylinder.pose.position.y = goal
+            markers.markers.append(cylinder)
+        if self.xmas and self.task == 2:
+            nose = marker(5, "nose", Marker.SPHERE, now, (1.0, 0.05, 0.05, 1.0), (0.13, 0.13, 0.13))
+            nose.pose.position.x, nose.pose.position.y = season.nose(pose)
+            nose.pose.position.z = 0.15
+            markers.markers.append(nose)
+        if self.xmas and s.reached:
+            x, y = s.plan.goal
+            text = marker(6, "ho", Marker.TEXT_VIEW_FACING, now, (1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.5))
+            text.text = "Ho ho ho!"
+            text.pose.position.x, text.pose.position.y, text.pose.position.z = x, y + 0.8, 0.5
+            markers.markers.append(text)
+        if self.task == 2 and self.kind != "point" and s.plan is not None and s.plan.found and not s.reached:
+            cx, cy = s.plan.dense[s.carrot]
             carrot = marker(1, "carrot", Marker.SPHERE, now, (1.0, 0.45, 0.0, 1.0), (0.15, 0.15, 0.15))
-            carrot.pose.position.x, carrot.pose.position.y = cx, cy
+            carrot.pose.position.x, carrot.pose.position.y = float(cx), float(cy)
             markers.markers.append(carrot)
         self.pub_markers.publish(markers)
 
@@ -279,9 +391,16 @@ def marker(ident, ns, kind, stamp, rgba, scale) -> Marker:
     return m
 
 
-def _vec(x=0.0, y=0.0, z=0.0):
-    from geometry_msgs.msg import Vector3
-    return Vector3(x=float(x), y=float(y), z=float(z))
+def delete_all() -> Marker:
+    m = Marker()
+    m.header.frame_id, m.action = "map", Marker.DELETEALL
+    return m
+
+
+def blue_to_red(n: int) -> np.ndarray:
+    """n x 3 colours from blue to red."""
+    share = np.linspace(0.0, 1.0, max(n, 1))[:n, None]
+    return (1 - share) * np.array([0.2, 0.45, 1.0]) + share * np.array([1.0, 0.25, 0.2])
 
 
 def main() -> None:
@@ -291,6 +410,10 @@ def main() -> None:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:
+        if rclpy.ok():
+            raise
+        # shut down while a callback was publishing: nothing to report
     finally:
         try:
             node.cmd.publish(Twist())

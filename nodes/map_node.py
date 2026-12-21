@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
-"""The map of the lab (given): the walls of the hall as a nav_msgs/OccupancyGrid on /map.
+"""Publishes the walls of the hall as nav_msgs/OccupancyGrid on /map (100 wall, 0 free), once, transient local.
 
-    ros2 run ohm_navigation map_node.py      (the launch file starts it)
-
-It reads the world file of the simulator named in the lab's config (`world`) and rasterises its walls into
-cells of `resolution` m (ohm_navigation/grid.py): 100 = wall, 0 = free. Round obstacles of the config are not
-in it: that is what the robot does not know. Published once, with the durability transient_local: a node that
-subscribes later still gets it (RViz: Durability Policy "Transient Local").
+The round obstacles of the config are not in the map. Started by the launch file.
 """
 import json
 import os

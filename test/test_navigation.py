@@ -1,7 +1,7 @@
-"""Self check of the student files, one task at a time, without ROS and without the simulator.
+"""Tests of the STUDENT blocks, without ROS and without the simulator.
 
-    python3 check.py 2.3     one block (the tests of block x.y are called test_taskx_y_...)
-    python3 check.py 2       a task;  python3 check.py Z.1  the extra task
+    python3 check.py 1.4     one block (its tests are named test_task1_4_...)
+    python3 check.py 1       one task
 """
 import math
 import os
@@ -11,171 +11,237 @@ import numpy as np
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "student"))
 
 import follow                                                 # noqa: E402
-import planner                                                # noqa: E402
-import reactive                                               # noqa: E402
+import rrt                                                    # noqa: E402
+from ohm_navigation import shapes                             # noqa: E402
+from ohm_navigation.grid import Grid                          # noqa: E402
 
-BEAMS = np.arctan2(np.sin(np.radians(np.arange(360))), np.cos(np.radians(np.arange(360))))   # 0 = ahead, left > 0
-
-
-def room(rows=12, cols=16, walls=()):
-    """An occupancy grid with a border and the given wall cells (row, col)."""
-    grid = np.zeros((rows, cols), dtype=bool)
-    grid[0, :] = grid[-1, :] = grid[:, 0] = grid[:, -1] = True
+def room(rows=20, cols=30, walls=(), resolution=0.1):
+    """(grid, free) of a room with a border and the given wall cells (row, col)."""
+    occupied = np.zeros((rows, cols), dtype=bool)
+    occupied[0, :] = occupied[-1, :] = occupied[:, 0] = occupied[:, -1] = True
     for cell in walls:
-        grid[cell] = True
-    return grid
+        occupied[cell] = True
+    return Grid(occupied, resolution), ~occupied
+
+
+def wall_with_gap(rows=30, cols=40, col=20, gap=(20, 26)):
+    """A room with a wall at column col, open between the rows gap[0] and gap[1]."""
+    return room(rows, cols, [(r, col) for r in range(rows) if not gap[0] <= r < gap[1]])
+
+
+def edges_of(tree):
+    return [(tree.nodes[tree.parent[i]], tree.nodes[i]) for i in range(1, len(tree.nodes))]
 
 
 # ------------------------------------------------------------------ task 1
 
-def test_task1_1_weights_as_in_the_script():
-    angles = np.radians([0.0, 45.0, -45.0, 90.0, 135.0, 180.0])
-    ranges = np.array([0.0, 1.0, 2.0, 0.5, 1.0, 8.0])
-    f1, f2 = reactive.weights(angles, ranges)
-    assert np.shape(f1) == np.shape(f2) == (6,)
-    assert f1 == pytest.approx([1.0, 0.5, 0.5, 0.0, 0.0, 0.0], abs=1e-9), "f1 = (cos 2 phi + 1) / 2, 0 behind"
-    assert f2[1] == pytest.approx(0.5) and f2[0] == pytest.approx(1 - 1 / (1 + math.e ** 5))
-    assert f2[2] == pytest.approx(1 - 1 / (1 + math.e ** -5)) and f2[5] < 1e-15
+def test_task1_1_sample_is_uniform_in_the_bounds():
+    rng = np.random.default_rng(7)
+    points = np.array([rrt.sample(rng, (1.0, 2.0, 5.0, 4.0), (9.0, 9.0), 0.0) for _ in range(4000)])
+    assert points.shape == (4000, 2), "a point is (x, y)"
+    assert np.all((points[:, 0] >= 1.0) & (points[:, 0] < 5.0)), "x in [x_min, x_max)"
+    assert np.all((points[:, 1] >= 2.0) & (points[:, 1] < 4.0)), "y in [y_min, y_max)"
+    assert points[:, 0].mean() == pytest.approx(3.0, abs=0.1) and points[:, 1].mean() == pytest.approx(3.0, abs=0.1)
+    assert abs(np.corrcoef(points[:, 0], points[:, 1])[0, 1]) < 0.1, "x and y need one random number each"
 
 
-def test_task1_2_free_space_ahead_drives_straight_at_full_speed():
-    alpha, v = reactive.steer(BEAMS, np.full(360, 8.0), v_max=0.4, d_max=1.0)
-    assert alpha == pytest.approx(0.0, abs=1e-6) and v == pytest.approx(0.4)
+def test_task1_1_sample_takes_the_goal_with_goal_bias():
+    rng = np.random.default_rng(8)
+    assert all(tuple(rrt.sample(rng, (0, 0, 10, 10), (3.0, 4.0), 1.0)) == (3.0, 4.0) for _ in range(20))
+    hits = sum(tuple(rrt.sample(rng, (0, 0, 10, 10), (3.0, 4.0), 0.3)) == (3.0, 4.0) for _ in range(3000))
+    assert hits / 3000 == pytest.approx(0.3, abs=0.04), "the goal with the probability goal_bias"
 
 
-def test_task1_2_turns_away_from_an_obstacle_on_the_left():
-    ranges = np.full(360, 8.0)
-    ranges[35:80] = 0.6                                      # beams 35 to 79 deg: something close on the left
-    alpha, v = reactive.steer(BEAMS, ranges, v_max=0.4, d_max=1.0)
-    assert alpha < -math.radians(5), "alpha points to the free side: negative = right"
-    assert v == pytest.approx(0.4), "nothing within 30 deg ahead: full speed"
+def test_task1_2_nearest_node():
+    nodes = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [-1.0, 3.0]])
+    assert rrt.nearest(nodes, (1.9, 0.3)) == 1
+    assert rrt.nearest(nodes, (-0.6, 2.0)) == 3
+    assert rrt.nearest(nodes, (5.0, 5.0)) == 2
+    assert rrt.nearest(nodes[:1], (5.0, 5.0)) == 0
+    assert isinstance(rrt.nearest(nodes, (0.1, 0.1)), (int, np.integer)), "return the index, not the distance"
 
 
-def test_task1_2_slows_down_in_front_of_a_wall():
-    ranges = np.full(360, 8.0)
-    ranges[np.abs(BEAMS) <= math.radians(30)] = 0.71            # a wall ahead: d = 0.71 - 0.21 = 0.5 m
-    _, v = reactive.steer(BEAMS, ranges, v_max=0.4, d_max=1.0)
-    assert v == pytest.approx(0.2), "v = v_max * d / d_max with d = range - ROBOT_RADIUS"
-    ranges[0] = 0.1                                          # closer than the robot radius: stand, never back
-    _, v = reactive.steer(BEAMS, ranges, v_max=0.4, d_max=1.0)
-    assert v == 0.0
+def test_task1_2_nearest_is_fast_enough():
+    rng = np.random.default_rng(3)
+    nodes = rng.uniform(0, 20, (5000, 2))
+    start = __import__("time").perf_counter()
+    for _ in range(200):
+        rrt.nearest(nodes, (10.0, 10.0))
+    ms = (__import__("time").perf_counter() - start) * 1e3 / 200
+    assert ms < 5.0, f"{ms:.1f} ms for 5000 nodes: use numpy on the whole array, no Python loop"
 
 
-def test_task1_2_the_goal_is_one_more_beam():
-    ranges = np.full(360, 8.0)
-    alpha, _ = reactive.steer(BEAMS, ranges, goal=math.radians(90), goal_weight=0.0)
-    assert alpha == pytest.approx(0.0, abs=1e-6), "goal_weight 0: no pull"
-    alpha, _ = reactive.steer(BEAMS, ranges, goal=math.radians(90), goal_weight=1e6)
-    assert alpha == pytest.approx(math.radians(90), abs=1e-3), "a huge weight: straight to the goal"
-    alpha, _ = reactive.steer(BEAMS, ranges, goal=math.radians(-90), goal_weight=30.0)
-    assert -math.radians(90) < alpha < -math.radians(5)
+def test_task1_3_steer_takes_one_step():
+    q = rrt.steer((1.0, 1.0), (4.0, 5.0), 0.5)
+    assert q == pytest.approx((1.3, 1.4)), "0.5 m towards the point: (1, 1) + 0.5 * (3, 4) / 5"
+    assert math.dist((1.0, 1.0), q) == pytest.approx(0.5)
+
+
+def test_task1_3_steer_stops_at_a_close_point():
+    assert rrt.steer((1.0, 1.0), (1.2, 0.9), 0.5) == pytest.approx((1.2, 0.9)), "closer than step: return the point"
+    assert rrt.steer((1.0, 1.0), (1.0, 1.0), 0.5) == pytest.approx((1.0, 1.0)), "d = 0: no division by zero"
+    assert rrt.steer((0.0, 0.0), (0.0, -3.0), 1.0) == pytest.approx((0.0, -1.0))
+
+
+def test_task1_4_collision_free_lines():
+    grid, free = room(20, 30, [(r, 15) for r in range(0, 12)])      # wall at x = 1.5 m, up to y = 1.2 m
+    assert rrt.collision_free((0.5, 0.5), (1.2, 0.8), free, grid), "a line in the free room"
+    assert not rrt.collision_free((0.5, 0.5), (2.5, 0.5), free, grid), "through the wall"
+    assert rrt.collision_free((0.5, 1.5), (2.5, 1.5), free, grid), "above the end of the wall"
+    assert not rrt.collision_free((0.5, 0.5), (0.5, 0.05), free, grid), "the end point in the border"
+    assert rrt.collision_free((0.5, 0.5), (0.5, 0.5), free, grid), "a line of length 0 on a free cell"
+
+
+def test_task1_4_collision_free_checks_every_cell():
+    grid, free = room(20, 30, [(10, 10)])                             # one wall cell at x, y = 1.0..1.1
+    assert not rrt.collision_free((0.3, 1.05), (1.9, 1.05), free, grid), "a single wall cell on the line"
+    assert not rrt.collision_free((0.55, 0.55), (1.55, 1.55), free, grid), "the cell on the diagonal"
+    assert not rrt.collision_free((1.5, 1.5), (5.0, 1.5), free, grid), "off the map is not free"
+    assert rrt.collision_free((0.3, 1.25), (1.9, 1.25), free, grid)
+
+
+def test_task1_5_the_tree_reaches_the_goal_in_an_empty_room():
+    grid, free = room(30, 40)
+    tree = rrt.rrt(free, grid, (0.5, 0.5), (3.5, 2.5), step=0.3, goal_bias=0.1, iterations=3000,
+                   rng=np.random.default_rng(1))
+    assert tree.goal >= 0, "the goal joins the tree"
+    assert tuple(tree.nodes[tree.goal]) == pytest.approx((3.5, 2.5)) and tree.goal == len(tree.nodes) - 1
+    assert tuple(tree.nodes[0]) == pytest.approx((0.5, 0.5)) and tree.parent[0] == -1
+    assert len(tree.nodes) <= tree.iterations + 2
+    assert all(0 <= tree.parent[i] < i for i in range(1, len(tree.nodes))), "a parent is added before its child"
+    assert all(math.dist(a, b) <= 0.3 + 1e-9 for a, b in edges_of(tree)), "no edge longer than step"
+    assert len(set(tree.parent[1:].tolist())) > 0.4 * len(tree.nodes) or len(tree.nodes) < 15, \
+        "the parent of q_new is i_near, not the last node"
+
+
+def test_task1_5_the_tree_stays_out_of_the_walls():
+    grid, free = wall_with_gap()
+    tree = rrt.rrt(free, grid, (0.5, 0.5), (3.5, 0.5), step=0.4, goal_bias=0.05, iterations=6000,
+                   rng=np.random.default_rng(2))
+    assert tree.goal >= 0, "the goal is behind the wall, reachable through the gap"
+    assert all(rrt.collision_free(a, b, free, grid) for a, b in edges_of(tree))
+
+
+def test_task1_5_no_goal_no_path():
+    grid, free = room(20, 30, [(r, 15) for r in range(20)])          # wall without gap
+    tree = rrt.rrt(free, grid, (0.5, 0.5), (2.5, 0.5), step=0.5, goal_bias=0.1, iterations=300,
+                   rng=np.random.default_rng(3))
+    assert tree.goal == -1 and tree.iterations == 300
+    assert np.all(tree.nodes[:, 0] < 1.5), "no node behind the wall"
+
+
+def test_task1_6_backtrack():
+    nodes = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [2.0, 0.0], [2.0, 1.0]])
+    parent = np.array([-1, 0, 1, 1, 2])
+    assert rrt.backtrack(nodes, parent, 4) == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (2.0, 1.0)]
+    assert rrt.backtrack(nodes, parent, 3) == [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0)]
+    assert rrt.backtrack(nodes, parent, 0) == [(0.0, 0.0)]
+    assert rrt.backtrack(nodes, parent, -1) == []
+
+
+def test_task1_the_whole_rrt():
+    grid, free = wall_with_gap()
+    for seed in (4, 5, 6):
+        tree = rrt.rrt(free, grid, (0.5, 0.5), (3.5, 2.5), step=0.5, goal_bias=0.05, iterations=6000,
+                       rng=np.random.default_rng(seed))
+        path = rrt.backtrack(tree.nodes, tree.parent, tree.goal)
+        assert path[0] == pytest.approx((0.5, 0.5)) and path[-1] == pytest.approx((3.5, 2.5))
+        assert all(rrt.collision_free(a, b, free, grid) for a, b in zip(path, path[1:]))
+        assert all(math.dist(a, b) <= 0.5 + 1e-9 for a, b in zip(path, path[1:]))
+        crossings = [a[1] + (2.05 - a[0]) * (b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(path, path[1:])
+                     if (a[0] - 2.05) * (b[0] - 2.05) < 0]
+        assert crossings and all(2.0 <= y <= 2.6 for y in crossings), "the path goes through the gap"
 
 
 # ------------------------------------------------------------------ task 2
 
-def test_task2_1_inflate_grows_a_cell_by_a_disc():
-    grid = np.zeros((9, 9), dtype=bool)
-    grid[4, 4] = True
-    out = planner.inflate(grid, 0.2, 0.1)                    # two cells
-    assert out.dtype == bool and grid.sum() == 1, "do not change the input"
-    assert out.sum() == 13, "a disc of radius 2 cells: 13 cells"
-    assert out[4, 2] and out[4, 6] and out[2, 4] and out[6, 4] and out[3, 3] and not out[2, 2]
-    assert planner.inflate(grid, 0.0, 0.1).sum() == 1
-    assert planner.inflate(grid, 0.3, 0.1).sum() == 29, "radius 3 cells: 29 cells"
-
-
-def test_task2_1_inflate_matches_the_practice_of_the_script():
-    grid = np.zeros((10, 10), dtype=bool)
-    grid[3:6, 3:6] = True
-    grid[7, 8] = grid[8, 7] = grid[8, 8] = True
-    # a 3 x 3 kernel is the disc of radius sqrt(2) cells
-    assert planner.inflate(grid, math.sqrt(2) * 0.5, 0.5).sum() == 40
-
-
-def test_task2_2_and_2_3_costs_on_an_empty_grid():
-    free = ~room(7, 7)
-    cost, parent, closed = planner.dijkstra(free, (1, 1), (5, 5), 0.5)
-    assert cost[1, 1] == 0.0 and parent[(1, 1)] is None
-    assert cost[5, 5] == pytest.approx(4 * math.sqrt(2) * 0.5), "four diagonal steps of 0.5 m"
-    assert cost[1, 4] == pytest.approx(1.5) and cost[2, 3] == pytest.approx(0.5 * (1 + math.sqrt(2)))
-    assert closed[5, 5] and closed[1, 1] and not closed[0, 0]
-    assert parent[(5, 5)] == (4, 4)
-
-
-def test_task2_2_stops_at_the_goal():
-    free = ~room(12, 12)
-    cost, _, closed = planner.dijkstra(free, (1, 1), (2, 2), 1.0)
-    assert closed[2, 2] and closed.sum() < 10, "the loop ends when the goal is taken out of the queue"
-    assert math.isinf(cost[10, 10])
-
-
-def test_task2_3_goes_round_a_wall():
-    walls = [(r, 5) for r in range(1, 9)]                    # a wall from the bottom, open at the top
-    free = ~room(11, 11, walls)
-    cost, parent, _ = planner.dijkstra(free, (1, 2), (1, 8), 1.0)
-    assert cost[1, 8] > 14, "the way leads round the end of the wall"
-    assert parent[(1, 8)] in {(2, 8), (2, 7), (1, 7), (2, 9), (1, 9)}
-
-
-def test_task2_4_backtrack():
-    parent = {(0, 0): None, (0, 1): (0, 0), (1, 2): (0, 1), (2, 2): (1, 2), (5, 5): (2, 2)}
-    assert planner.backtrack(parent, (0, 0), (2, 2)) == [(0, 0), (0, 1), (1, 2), (2, 2)]
-    assert planner.backtrack(parent, (0, 0), (0, 0)) == [(0, 0)]
-    assert planner.backtrack(parent, (0, 0), (9, 9)) == []
-
-
-def test_task2_the_whole_planner():
-    walls = [(r, 8) for r in range(1, 10)] + [(r, 4) for r in range(3, 12)]
-    free = ~room(13, 13, walls)
-    cost, parent, _ = planner.dijkstra(free, (2, 2), (2, 11), 1.0)
-    path = planner.backtrack(parent, (2, 2), (2, 11))
-    assert path[0] == (2, 2) and path[-1] == (2, 11)
-    assert all(free[c] for c in path)
-    assert all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) == 1 for a, b in zip(path, path[1:]))
-    assert planner.path_length(path, 1.0) == pytest.approx(cost[2, 11])
-    unreachable = ~room(9, 9, [(r, 4) for r in range(9)])
-    _, parent, closed = planner.dijkstra(unreachable, (2, 2), (2, 6), 1.0)
-    assert planner.backtrack(parent, (2, 2), (2, 6)) == [] and closed.sum() == 21
-
-
-# ------------------------------------------------------------------ task 3
-
-def test_task3_1_drive_to_a_point_ahead():
+def test_task2_1_drive_to_a_point_ahead():
     v, omega = follow.drive_to((1.0, 1.0, 0.0), (2.0, 1.0), v_max=0.4, k_turn=1.5)
     assert v == pytest.approx(0.4) and omega == pytest.approx(0.0, abs=1e-12)
 
 
-def test_task3_1_turns_towards_the_point():
+def test_task2_1_turns_towards_the_point():
     v, omega = follow.drive_to((0.0, 0.0, 0.0), (1.0, 1.0), v_max=0.4, k_turn=1.5)
     assert omega == pytest.approx(1.5 * math.pi / 4) and v == pytest.approx(0.4 * math.cos(math.pi / 4))
     v, omega = follow.drive_to((0.0, 0.0, math.radians(170)), (1.0, -0.2), v_max=0.4, k_turn=1.0)
-    assert v == 0.0, "behind the robot: turn on the spot, do not drive backwards"
-    assert omega == pytest.approx(math.radians(178.69), abs=1e-3), "the short way round: wrap the angle"
+    assert v == 0.0, "target behind the robot: v = 0"
+    assert omega == pytest.approx(math.radians(178.69), abs=1e-3), "wrap the angle"
 
 
-def test_task3_2_scan_points_in_the_hall():
-    angles = np.radians([0.0, 90.0, 180.0, -90.0])
-    ranges = np.array([1.0, 2.0, 8.0, 0.5])                  # the third beam has no echo
-    points = follow.scan_points((3.0, 4.0, math.radians(90)), angles, ranges, 8.0)
-    assert np.shape(points) == (3, 2)
-    assert points == pytest.approx(np.array([[3.0, 5.0], [1.0, 4.0], [3.5, 4.0]]), abs=1e-9)
+def test_task2_2_carrot_ahead_of_the_robot():
+    path = [(0.05 * k, 0.0) for k in range(101)]                       # 5 m along x, every 5 cm
+    closest, carrot = follow.carrot(path, (1.0, 0.4, 0.0), 0.5, 15)
+    assert closest == 20, "the point closest to the robot"
+    assert carrot == 26, "distance from the robot, not from the closest point (that gives 30)"
+    closest, carrot = follow.carrot(path, (4.9, 0.0, 0.0), 0.5, 90)
+    assert closest == 98 and carrot == 100, "near the end: the last point"
 
 
-# ------------------------------------------------------------------ extra task
+def test_task2_2_carrot_only_looks_ahead_in_the_window():
+    out = [(0.05 * k, 0.0) for k in range(60)]                          # 3 m along x
+    back = [(3.0, 0.05 * k) for k in range(1, 11)] + [(3.0 - 0.05 * k, 0.5) for k in range(1, 60)]   # and back
+    path = out + back
+    closest, _ = follow.carrot(path, (0.5, 0.4, 0.0), 0.3, 0)
+    assert closest == 10, "only search the window: the way back is nearer but later"
+    closest, _ = follow.carrot(path, (0.5, 0.0, 0.0), 0.3, 12)
+    assert closest == 12, "never before index"
 
-def test_extra_Z1_distance_is_euclidean():
-    assert planner.distance((0, 0), (3, 4), 0.1) == pytest.approx(0.5)
-    assert planner.distance((7, 2), (7, 2), 0.1) == 0.0
+
+def test_task2_3_shortcut_drops_what_it_can_see_past():
+    path = [(0.0, 0.0), (1.0, 0.0), (2.0, 0.0), (2.0, 1.0), (2.0, 2.0)]
+    assert follow.shortcut(path, lambda a, b: True) == [(0.0, 0.0), (2.0, 2.0)], "all visible: start and goal"
+    near = lambda a, b: math.dist(a, b) <= 1.0 + 1e-9                    # noqa: E731
+    assert follow.shortcut(path, near) == path, "only neighbours visible: path unchanged"
+    assert follow.shortcut(path[:2], near) == path[:2]
 
 
-def test_extra_Z1_astar_closes_fewer_cells_and_finds_as_short_a_path():
-    free = ~room(40, 60, [(r, 30) for r in range(5, 40)])
-    start, goal = (20, 3), (20, 56)
-    cost_d, parent_d, closed_d = planner.dijkstra(free, start, goal, 0.1)
-    cost_a, parent_a, closed_a = planner.dijkstra(free, start, goal, 0.1,
-                                                  h=lambda c: planner.distance(c, goal, 0.1))
-    assert cost_a[goal] == pytest.approx(cost_d[goal])
-    assert closed_a.sum() < 0.7 * closed_d.sum()
+def test_task2_3_shortcut_looks_from_the_end_backwards():
+    path = [(0.0, 0.0), (1.0, 0.5), (2.0, 0.0), (3.0, 0.5), (4.0, 0.0)]
+    sees = {(0, 1), (0, 3), (1, 2), (2, 3), (3, 4), (1, 3), (2, 4)}      # 0 sees 3 but not 2
+    visible = lambda a, b: (path.index(a), path.index(b)) in sees      # noqa: E731
+    assert follow.shortcut(path, visible) == [path[0], path[3], path[4]], \
+        "search j from the end of the path backwards"
+
+
+def test_task2_3_shortcut_keeps_the_corner_of_a_wall():
+    # wall at x = 1.5 up to y = 1.5
+    def visible(a, b):
+        if (a[0] - 1.5) * (b[0] - 1.5) >= 0:
+            return True
+        t = (1.5 - a[0]) / (b[0] - a[0])
+        return a[1] + t * (b[1] - a[1]) > 1.5
+    path = [(1.0, 0.0), (1.0, 1.0), (1.0, 2.0), (1.5, 2.0), (2.0, 2.0), (2.0, 1.0), (2.0, 0.0)]
+    short = follow.shortcut(path, visible)
+    assert short[0] == path[0] and short[-1] == path[-1]
+    assert all(p in path for p in short) and [path.index(p) for p in short] == sorted(path.index(p) for p in short)
+    assert short == [(1.0, 0.0), (1.5, 2.0), (2.0, 0.0)], "from each point the farthest visible point"
+
+
+def test_task2_follows_the_square_with_a_simple_robot_model():
+    path = follow.resample(shapes.square(), 0.05)
+    x, y, phi, index, worst = path[0][0], path[0][1], 0.0, 0, 0.0
+    for _ in range(1200):                                              # 60 s in steps of 0.05 s
+        index, ahead = follow.carrot(path, (x, y, phi), 0.5, index)
+        if ahead == len(path) - 1 and math.dist((x, y), path[-1]) < 0.15:
+            break
+        v, omega = follow.drive_to((x, y, phi), path[ahead], 0.4, 1.5)
+        omega = max(-1.5, min(1.5, omega))
+        x, y, phi = x + 0.05 * v * math.cos(phi), y + 0.05 * v * math.sin(phi), phi + 0.05 * omega
+        worst = max(worst, min(math.dist((x, y), p) for p in path))
+    else:
+        pytest.fail(f"the end of the square is not reached; the robot is at ({x:.2f}, {y:.2f}), index {index}")
+    assert index > len(path) - 20 and worst < 0.25
+
+
+def test_task2_the_path_after_the_shortcut():
+    grid, free = wall_with_gap()
+    tree = rrt.rrt(free, grid, (0.5, 0.5), (3.5, 0.5), 0.4, 0.05, 6000, np.random.default_rng(9))
+    path = rrt.backtrack(tree.nodes, tree.parent, tree.goal)
+    short = follow.shortcut(path, lambda a, b: rrt.collision_free(a, b, free, grid))
+    assert 3 <= len(short) < len(path), "around the wall: at least one corner"
+    assert rrt.path_length(short) < rrt.path_length(path)
+    assert all(rrt.collision_free(a, b, free, grid) for a, b in zip(short, short[1:]))

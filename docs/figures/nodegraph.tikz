@@ -13,6 +13,6 @@
   \draw[->] (nav.200) -- node[topic, below=1pt] {/muster/cmd\_vel} (sim.-20);
   \draw[->] (map) -- node[topic, right=1pt] {/map} (nav);
   \draw[->] (nav) -- node[topic, above=1pt] {/muster/nav/info} (mon);
-  \draw[->] (nav.250) -- node[topic, left=2pt, align=right] {/muster/nav/path, cost,\\ inflated, markers} (nav.250 |- rviz.north);
+  \draw[->] (nav.250) -- node[topic, left=2pt, align=right] {/muster/nav/tree, path,\\ inflated, markers} (nav.250 |- rviz.north);
   \draw[->] (nav.290 |- rviz.north) -- node[topic, right=2pt] {/goal\_pose} (nav.290);
 \end{tikzpicture}

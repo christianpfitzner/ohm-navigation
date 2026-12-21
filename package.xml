@@ -3,8 +3,9 @@
 <package format="3">
   <name>ohm_navigation</name>
   <version>0.1.0</version>
-  <description>Lab 'Navigation' on the mecanum-lab simulator: reactive obstacle avoidance, Dijkstra on an occupancy
-    grid, carrot chasing and replanning (180 minutes, Intelligente Robotik).</description>
+  <description>Lab 'Navigation' on the mecanum-lab simulator: a Rapidly-exploring Random Tree (RRT) on an
+    occupancy grid, a controller that drives to a point and follows paths with carrot chasing, replanning, and RRT
+    parameter tuning (180 minutes, Intelligente Robotik).</description>
   <maintainer email="christian.pfitzner@th-nuernberg.de">Christian Pfitzner</maintainer>
   <license>MIT</license>
 
@@ -13,6 +14,7 @@
   <!-- The simulator (repository ir-mecanum-lab, package mecanum_lab) is a separate checkout next door and
        deliberately not a depend, as in ohm-odometry: ohm_navigation/paths.py finds it. -->
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>

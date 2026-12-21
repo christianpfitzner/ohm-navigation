@@ -1,20 +1,17 @@
 terminal 2:
-[nav]: plan: Dijkstra 195 cells, 22.09 m, 15790 cells closed, 65 ms
-[nav]: t 7.7 s: obstacle on the path, plan 2: Dijkstra 172 cells, 19.42 m, 15715 cells closed, 68 ms
-[nav]: t 7.8 s: obstacle on the path, plan 3: Dijkstra 173 cells, 19.48 m, 15709 cells closed, 63 ms
-[nav]: t 7.9 s: obstacle on the path, plan 4: Dijkstra 174 cells, 19.50 m, 15689 cells closed, 64 ms
-[nav]: ... (14 more new plans)
-[nav]: t 65.6 s: obstacle on the path, plan 19: Dijkstra 155 cells, 16.31 m, 14430 cells closed, 59 ms
-[nav]: t 110.0 s: goal reached
+[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), shortcut 25.04 m (7 points), 83 ms
+[nav]: t 8.2 s: obstacle on the path, plan 2: RRT 1439 iterations, 583 nodes, path 24.27 m (51 points), shortcut 20.93 m (8 points), 56 ms
+[nav]: t 9.5 s: obstacle on the path, plan 3: RRT 3394 iterations, 1074 nodes, path 26.30 m (56 points), shortcut 21.73 m (7 points), 131 ms
+[nav]: t 16.0 s: obstacle on the path, plan 4: RRT 7770 iterations, 1796 nodes, path 40.97 m (85 points), shortcut 33.17 m (10 points), 313 ms
+[nav]: t 99.9 s: end of the path after 99.9 s, distance to the path mean 0.02 m, max 0.14 m
 terminal 1:
-[monitor]: t   10.1 s | driven   3.42 m | nearest echo 0.41 m | contacts 0 | goal 11.33 m
-[monitor]: t   20.1 s | driven   6.99 m | nearest echo 0.41 m | contacts 0 | goal  8.86 m
-[monitor]: t   30.1 s | driven  10.55 m | nearest echo 0.41 m | contacts 0 | goal 11.44 m
-[monitor]: t   40.1 s | driven  14.23 m | nearest echo 0.37 m | contacts 0 | goal 14.49 m
-[monitor]: t   50.1 s | driven  18.03 m | nearest echo 0.37 m | contacts 0 | goal 16.98 m
-[monitor]: t   60.1 s | driven  20.86 m | nearest echo 0.37 m | contacts 0 | goal 14.41 m
-[monitor]: t   70.1 s | driven  23.61 m | nearest echo 0.37 m | contacts 0 | goal 11.93 m
-[monitor]: t   80.1 s | driven  27.14 m | nearest echo 0.37 m | contacts 0 | goal  9.06 m
-[monitor]: t   90.1 s | driven  30.71 m | nearest echo 0.37 m | contacts 0 | goal  6.72 m
-[monitor]: t  100.1 s | driven  34.60 m | nearest echo 0.37 m | contacts 0 | goal  3.73 m
-[monitor]: GOAL after 110.0 s: driven 38.54 m, planned 16.31 m, 18 new plans, nearest echo 0.37 m, contacts 0
+[monitor]: t   10.1 s | driven   3.94 m | nearest echo 0.33 m | contacts 0 | goal 10.93 m
+[monitor]: t   20.1 s | driven   7.29 m | nearest echo 0.33 m | contacts 0 | goal  9.57 m
+[monitor]: t   30.1 s | driven  11.24 m | nearest echo 0.33 m | contacts 0 | goal 12.84 m
+[monitor]: t   40.1 s | driven  15.24 m | nearest echo 0.33 m | contacts 0 | goal 16.11 m
+[monitor]: t   50.1 s | driven  19.13 m | nearest echo 0.33 m | contacts 0 | goal 16.15 m
+[monitor]: t   60.1 s | driven  23.13 m | nearest echo 0.33 m | contacts 0 | goal 12.44 m
+[monitor]: t   70.1 s | driven  27.13 m | nearest echo 0.33 m | contacts 0 | goal  9.02 m
+[monitor]: t   80.1 s | driven  31.13 m | nearest echo 0.33 m | contacts 0 | goal  6.59 m
+[monitor]: t   90.1 s | driven  35.01 m | nearest echo 0.33 m | contacts 0 | goal  3.59 m
+[monitor]: GOAL after 99.9 s: driven 38.97 m, path 33.17 m, 3 new plans, nearest echo 0.33 m, contacts 0

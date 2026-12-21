@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""The monitor of the lab (given): how did the robot drive? From the truth, the scan and the simulator.
+"""Prints how the robot drives. Started by the launch file.
 
-    ros2 run ohm_navigation monitor_node.py      (the launch file starts it)
-
-A run starts with the first message of a start of nav_node.py on /<robot>/nav/info.
-Every `period` s one line:
+A run starts with each start of nav_node.py and, in task 2, with each new goal or parameter change (the field
+`run` of /<robot>/nav/info). Every `period` s one line:
 
     driven     length of the true path since the start of the run, m
-    nearest    the shortest range of any scan since the start of the run, m (the robot's radius is 0.21 m)
-    contacts   touches of a wall or an obstacle, from /sim/robots
-    goal       distance of the robot to the goal, m
+    nearest    shortest range of any scan since the start of the run, m
+    contacts   contacts with walls or obstacles (/sim/robots)
+    goal       distance to the goal or point, m (not for the test paths)
 
-When nav_node.py says the goal is reached: one line with the time, the length driven and the length planned.
+At the end of the path: time, length driven and length of the path (after the shortcut).
 """
 import json
 import math
@@ -64,12 +62,14 @@ class MonitorNode(Node):
             self.run = {"id": info.get("run"), "t0": info["t"], "driven": 0.0, "nearest": math.inf,
                         "contacts": self.contacts,
                         "reached": False, "task": info["task"]}
-            self.get_logger().info(f"new run: task {info['task']}")
+            path = f", path {info['path']}" if info["task"] == 2 and info.get("path") else ""
+            self.get_logger().info(f"new run: task {info['task']}{path}")
         self.heard, self.info = now, info
         if info.get("reached") and not self.run["reached"]:
             self.run["reached"] = True
+            ho = "Ho ho ho, the present is delivered! " if info.get("xmas") else ""
             self.get_logger().info(
-                f"GOAL after {info['t'] - self.run['t0']:.1f} s: driven {self.run['driven']:.2f} m, planned "
+                f"{ho}GOAL after {info['t'] - self.run['t0']:.1f} s: driven {self.run['driven']:.2f} m, path "
                 f"{info.get('length', 0.0):.2f} m, {info.get('replans', 0)} new plans, nearest echo "
                 f"{self.run['nearest']:.2f} m, contacts {self.contacts - self.run['contacts']}")
 

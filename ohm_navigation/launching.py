@@ -1,10 +1,8 @@
-"""What `launch/navigation.launch.py` starts: the simulator in the hall `rooms`, the map, the monitor, RViz.
+"""What launch/navigation.launch.py starts: the simulator in the hall rooms, the map, the monitor and RViz.
 
-The simulator's own `lab.launch.py` (repository `ir-mecanum-lab`) is included with config/rooms.json (blocked:=true:
-config/rooms_blocked.json, the same hall with a pallet in a door) and with its own RViz switched off: this lab brings
-an RViz config of its own (`rviz/navigation.rviz`). The map (nodes/map_node.py) publishes the walls on /map, the
-monitor (nodes/monitor_node.py) says how the robot drove. The students' node is not started here; they run it
-themselves in a second terminal.
+The simulator's lab.launch.py is included with config/rooms.json (blocked:=true: config/rooms_blocked.json, with a
+pallet in front of a door) and without its own RViz; RViz uses rviz/navigation.rviz. The students' node is started
+in a second terminal.
 """
 import os
 import shutil
@@ -21,7 +19,7 @@ from . import paths
 
 ARGS = [
     ("robot", "muster", "robot name"),
-    ("blocked", "false", "true: a pallet the map does not know stands in the door of the upper middle room"),
+    ("blocked", "false", "true: a pallet the map does not know stands in the door of the upper middle room (task 2)"),
     ("rviz", "auto", "RViz 2 with the lab's view: auto | true | false"),
     ("headless", "false", "without the window (SDL dummy driver)"),
     ("seconds", "", "end after N s of simulation time (empty = until Ctrl-C)"),
@@ -30,7 +28,7 @@ NODE = "ros2 run ohm_navigation nav_node.py --ros-args -p task:=1"
 
 
 def rviz_config(robot: str) -> str:
-    """Fill the `{robot}` placeholder of the lab's RViz template; returns the generated file."""
+    """Writes the RViz config with {robot} replaced; returns its path."""
     with open(paths.lab_file("rviz", "navigation.rviz"), encoding="utf-8") as handle:
         text = handle.read()
     target = f"/tmp/ohm_navigation_{robot}.rviz"
@@ -40,7 +38,7 @@ def rviz_config(robot: str) -> str:
 
 
 def node_path(name: str) -> str:
-    """One of nodes/*.py: from the checkout, or from lib/ of the install (colcon build without --symlink-install)."""
+    """Path of nodes/<name>: in the checkout, else in lib/ of the install."""
     path = paths.lab_file("nodes", name)
     if not os.path.isfile(path):
         from ament_index_python.packages import get_package_prefix
@@ -49,7 +47,7 @@ def node_path(name: str) -> str:
 
 
 def given_node(name: str, robot: str, *parameters: str) -> ExecuteProcess:
-    """One of nodes/*.py, started with the Python of this launch."""
+    """Process of nodes/<name>."""
     command = [sys.executable, node_path(name), "--ros-args", "-p", f"robot:={robot}"]
     for parameter in parameters:
         command += ["-p", parameter]
@@ -57,7 +55,7 @@ def given_node(name: str, robot: str, *parameters: str) -> ExecuteProcess:
 
 
 def _after_exit(event, _context):
-    """The simulator ended (window closed, `seconds:=` reached): map, monitor and RViz end with it."""
+    """When the simulator ends, everything else ends too."""
     if event.action.name.startswith("mecanum_sim"):
         return [Shutdown(reason="the simulator ended")]
     return None
