@@ -301,11 +301,8 @@ and finds the tree node nearest to it. From that node it moves at most \(\vareps
 segment is collision-free, its end point \(\q{new}\) becomes a new node, and the node it started from becomes
 its parent (\cref{fig:round}). When a new node is within \(\varepsilon\) of the goal and the segment to the goal is
 free, the goal is added and the search stops. The path is found by following the parents from the goal back to
-the start.
-
-Random samples fall mostly into large empty regions, and the node nearest to such a sample lies at the boundary
-of the tree. The tree therefore grows into unexplored space first (Voronoi bias). Reference: S.\,M.~LaValle,
-\emph{Rapidly-exploring random trees: a new tool for path planning}, Iowa State University, 1998.
+the start. Reference: S.\,M.~LaValle, \emph{Rapidly-exploring random trees: a new tool for path planning}, Iowa
+State University, 1998.
 
 \begin{figure}[ht]
   \centering
@@ -473,10 +470,12 @@ corridor.
 \end{table}
 
 \begin{itemize}
-  \item Watch the tree grow. Why does it reach the far rooms before it has filled the start room?
-  \item The paths are about 26\,m to 38\,m long; the shortest path is about 22\,m. Why does the RRT not find the
-        shortest path, and why is the path different for every seed?
-  \item Why does \thema{collision\_free} check a point every half cell and not only the two end points?
+  \item Watch the tree grow. Why does it reach the far rooms before it has filled the start room? Think of the
+        area of the hall in which a sample picks a given node as the nearest: which nodes have the largest?
+  \item The paths are about 26\,m to 38\,m long; the shortest path is about 22\,m. Would the path get shorter
+        if the RRT went on adding nodes after it has reached the goal? What would it have to do with them?
+  \item A check every half cell can still miss a cell whose corner the line just clips. Why is that harmless
+        here?
 \end{itemize}
 
 \expected[\thema{-p seed:=1}. Tree edges from blue (first) to red (last); amber: path.]{tree}
@@ -552,8 +551,7 @@ carrot moves on before the robot reaches it.
 The node resamples the path with one point every 5\,cm (\thema{resample}, given). The controller keeps two
 indices into this list: \emph{closest}, the point nearest to the robot, and \emph{carrot}, the first point at
 least \(L\) away from the robot. The robot drives to the carrot with your \thema{drive\_to}. The closest point is
-searched only in a window of 40 points (2\,m) starting at the previous one. This keeps the index from moving
-backwards or jumping to a later part of the path that passes nearby.
+searched only in a window of 40 points (2\,m) starting at the previous one.
 
 \begin{pseudo}{carrot}
 \begin{algorithmic}[1]
@@ -667,7 +665,9 @@ defaults & & & & & \\
 \begin{itemize}
   \item How much shorter is the path after the shortcut? Why can the shortcut not turn a path through the doors
         into one through the opening?
-  \item Without the shortcut the robot takes longer, although \(v_{max}\) is the same. Why?
+  \item Without the shortcut the robot drives less than the length of the path. Where does it leave the path,
+        and what checks that it stays clear of the walls there?
+  \item With the shortcut the nearest echo is smaller. Why does the shortened path pass closer to the walls?
 \end{itemize}
 
 \expected[\thema{-p seed:=1}. Amber: RRT path, green: after the shortcut, red: driven.]{follow}
@@ -757,8 +757,9 @@ seeds 1, 2 and 3, and set it back to its default before the next row of \cref{ta
 \begin{itemize}
   \item How many nodes does the tree have with \thema{goal\_bias} 1.0, and why? The RRT also works with
         \thema{goal\_bias} 0.0. Why is a small goal bias still useful?
-  \item With \thema{iterations} 2000 the RRT finds no path. Does that mean there is none? What does the node
-        do in task 2 when the RRT fails?
+  \item Which seeds fail with \thema{iterations} 2000? From the iterations in \cref{tab:rrt,tab:step}: how
+        large would you set \thema{iterations} so that hardly a plan fails? Is there a value that guarantees a
+        path?
   \item What does \thema{radius} 0.5 change at the opening? A real robot does not know its pose exactly. What can
         happen with \thema{radius} 0.3?
 \end{itemize}
