@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "student"))
 
+import car                                                    # noqa: E402
 import follow                                                 # noqa: E402
 import rrt                                                    # noqa: E402
 from ohm_navigation import shapes                             # noqa: E402
@@ -245,3 +246,65 @@ def test_task2_the_path_after_the_shortcut():
     assert 3 <= len(short) < len(path), "around the wall: at least one corner"
     assert rrt.path_length(short) < rrt.path_length(path)
     assert all(rrt.collision_free(a, b, free, grid) for a, b in zip(short, short[1:]))
+
+
+# ------------------------------------------------------------------ task 4
+
+def same(a, b):
+    return np.allclose(np.array(a, dtype=float), np.array(b, dtype=float))
+
+
+def test_task4_1_arc_straight_ahead():
+    poses = car.arc((1.0, 2.0, 0.0), 0.0, 0.5, 0.4)
+    assert len(poses) == 10, "n = ceil(0.5 m / DS) steps, one pose after each"
+    assert all(len(q) == 3 for q in poses), "a pose is (x, y, phi)"
+    assert same(poses[0], (1.05, 2.0, 0.0)), "the start is not in the list"
+    assert same(poses[-1], (1.5, 2.0, 0.0))
+    assert len(car.arc((0.0, 0.0, 0.0), 0.2, 0.12, 0.4)) == 3, "0.12 m: three steps of 0.04 m"
+
+
+def test_task4_1_arc_turns_with_the_steering_angle():
+    wheelbase, delta = 0.4, math.radians(30)
+    radius = wheelbase / math.tan(delta)
+    quarter = math.pi / 2 * radius
+    x, y, phi = car.arc((0.0, 0.0, 0.0), delta, quarter, wheelbase)[-1]
+    assert phi == pytest.approx(math.pi / 2), "after a quarter circle the car faces +y"
+    assert (x, y) == pytest.approx((radius, radius), abs=0.04), "a circle of radius wheelbase / tan(delta)"
+    x, y, phi = car.arc((0.0, 0.0, 0.0), -delta, quarter, wheelbase)[-1]
+    assert y == pytest.approx(-radius, abs=0.04) and phi == pytest.approx(-math.pi / 2), "delta < 0 turns right"
+
+
+def test_task4_1_arc_moves_before_it_turns():
+    ds, delta = 0.05, math.radians(30)
+    first, second = car.arc((0.0, 0.0, 0.0), delta, 0.5, 0.4)[:2]
+    turn = ds * math.tan(delta) / 0.4
+    assert same(first, (ds, 0.0, turn)), "x and y with the old phi, then phi"
+    assert same(second, (ds + ds * math.cos(turn), ds * math.sin(turn), 2 * turn))
+
+
+def test_task4_2_steer_takes_the_arc_that_ends_closest():
+    q, step, steer_max, wheelbase = (1.0, 1.0, 1.0), 0.5, 0.5, 0.4
+    for delta in np.linspace(-steer_max, steer_max, car.ANGLES):
+        arc = car.arc(q, delta, step, wheelbase)
+        assert same(car.steer(q, arc[-1][:2], step, steer_max, wheelbase), arc), \
+            f"the point is the end of the arc with delta {delta:.2f}"
+
+
+def test_task4_2_steer_returns_the_whole_arc():
+    q = (0.0, 0.0, 0.0)
+    out = car.steer(q, (0.5, 3.0), 0.5, math.radians(30), 0.4)
+    assert isinstance(out, list) and len(out) == 10, "the arc, not only its end"
+    assert same(out, car.arc(q, math.radians(30), 0.5, 0.4)), "a point far to the left: full lock left"
+    assert same(car.steer(q, (4.0, 0.0), 0.5, math.radians(30), 0.4), car.arc(q, 0.0, 0.5, 0.4)), "straight ahead"
+
+
+def test_task4_the_car_tree_turns_no_tighter_than_the_car():
+    grid, free = room(40, 60)
+    start, goal = (1.5, 1.0, 0.0), (1.5, 3.0)                            # behind the car: it has to turn
+    tree = car.rrt(free, grid, start, goal, 0.5, 0.1, 5000, np.random.default_rng(3))
+    poses = car.path(tree)
+    assert tree.goal >= 0 and math.dist(poses[-1][:2], goal) <= car.GOAL_RADIUS
+    assert same(poses[0], start)
+    curvature = max(abs(b[2] - a[2]) / math.dist(a[:2], b[:2]) for a, b in zip(poses, poses[1:]))
+    assert curvature <= math.tan(math.radians(30)) / 0.4 + 1e-9
+    assert all(rrt.collision_free(a, b, free, grid) for a, b in zip(poses, poses[1:]))

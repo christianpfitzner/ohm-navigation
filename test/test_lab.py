@@ -1,4 +1,4 @@
-"""Tests of the given parts of the lab: configs, map, node, test paths, decorations.
+"""Tests of the given parts of the lab: configs, map, node, test paths, the car, decorations.
 
     python3 -m pytest test -q          (the launch test needs ROS 2 sourced; some tests need the solution)
 """
@@ -35,12 +35,23 @@ def world(name):
     return worlds.apply_config(worlds.load_world(cfg["world"], cfg=cfg), cfg)
 
 
-def test_both_configs_are_the_same_hall_but_for_the_pallet():
-    plain, blocked = config("rooms.json"), config("rooms_blocked.json")
+def test_the_car_config_is_the_hall_with_the_car_of_the_navigator():
+    plain, car = config("rooms.json"), config("rooms_car.json")
     assert plain["world"] == "rooms" and plain["debug_truth"] is True and plain["tf"] == {"map_to_odom": "truth"}
-    assert len(blocked["obstacles"]["circles"]) == 1
-    blocked.pop("obstacles")
-    assert {k: v for k, v in blocked.items() if k != "_comment"} == {k: v for k, v in plain.items() if k != "_comment"}
+    steering = car.pop("steering")
+    assert {k: v for k, v in car.items() if k != "_comment"} == {k: v for k, v in plain.items() if k != "_comment"}
+    assert steering["wheel_base"] == navigator.WHEELBASE and steering["steer_max_deg"] == navigator.STEER_MAX
+    assert steering["footprint_r"] + 0.1 <= navigator.PARAMETERS["radius"], "the inflation covers the car"
+    assert steering["v_max"] >= navigator.PARAMETERS["v_max"]
+
+
+def test_the_car_of_the_simulator_is_small():
+    paths.use_simulator()
+    from mecanum_lab import steering
+    from mecanum_lab.types import load_config
+    g = steering.make_geometry(load_config(paths.lab_file("config", "rooms_car.json"))["steering"], "steering")
+    assert g.r_min == pytest.approx(navigator.WHEELBASE / math.tan(math.radians(navigator.STEER_MAX)))
+    assert g.r_min == pytest.approx(0.69, abs=0.005) and g.footprint_r == 0.3
 
 
 def test_the_goal_of_the_node_is_g_of_the_hall():
@@ -50,14 +61,10 @@ def test_the_goal_of_the_node_is_g_of_the_hall():
         assert f'"goal": [{GOAL[0]}, {GOAL[1]}]' in handle.read()
 
 
-def test_the_map_has_the_walls_and_not_the_pallet():
-    w = world("rooms_blocked.json")
-    grid = gridmod.from_world(w, 0.1)
+def test_the_map_has_the_walls():
+    grid = gridmod.from_world(world("rooms.json"), 0.1)
     assert grid.shape == (160, 220)
     assert grid.occupied[grid.cell(0.2, 5.0)] and not grid.occupied[grid.cell(5.25, 13.75)]
-    pallet = w.circles[0]
-    assert not grid.occupied[grid.cell(pallet.x, pallet.y)]
-    assert gridmod.from_world(w, 0.1, circles=True).occupied[grid.cell(pallet.x, pallet.y)]
 
 
 def test_the_grid_comes_back_from_the_message():
@@ -77,8 +84,16 @@ def test_the_twist_stays_below_the_wheel_limit():
         assert abs(b) <= navigator.OMEGA_MAX and (a == 0 or b == 0 or a / b == pytest.approx(v / max(-1.5, min(1.5, omega))))
 
 
+def test_the_car_drives_on_and_turns_no_tighter_than_it_can():
+    most = 0.4 * math.tan(math.radians(navigator.STEER_MAX)) / navigator.WHEELBASE
+    assert navigator.car_limit(0.4, 3.0) == pytest.approx((0.4, most))
+    assert navigator.car_limit(0.4, -0.1) == pytest.approx((0.4, -0.1))
+    assert 0.4 / most == pytest.approx(0.69, abs=0.005), "radius v / omega at full lock"
+
+
 def solution_or_skip():
     sys.path.insert(0, os.path.join(ROOT, "student"))
+    import car
     import follow
     import rrt
     try:
@@ -87,6 +102,7 @@ def solution_or_skip():
         follow.shortcut([(0, 0), (1, 0), (2, 0)], lambda a, b: True)
         follow.drive_to((0.0, 0.0, 0.0), (1.0, 0.0))
         follow.carrot([(0.0, 0.0), (1.0, 0.0)], (0.0, 0.0, 0.0), 0.5, 0)
+        car.steer((0.0, 0.0, 0.0), (1.0, 0.0), 0.5, 0.5, 0.4)
     except NotImplementedError:
         pytest.skip("the student blocks are not written yet")
 
@@ -95,14 +111,40 @@ def hall_grid():
     return gridmod.from_world(world("rooms.json"), 0.1)
 
 
-@pytest.mark.parametrize("blocked", [False, True])
-def test_task2_drives_to_the_goal_in_the_engine(blocked):
+def test_task2_drives_to_the_goal_in_the_engine():
     solution_or_skip()
     import simulate
-    out = simulate.run(2, 200.0, blocked, {"seed": 1}, quiet=True)
+    out = simulate.run(2, 200.0, False, {"seed": 1}, quiet=True)
     assert out["t_goal"] is not None, out["log"][-3:]
     assert out["contacts"] == 0 and out["nearest"] > 0.3
-    assert (out["replans"] > 0) == blocked
+
+
+def test_task4_the_car_drives_its_own_path_and_not_the_rrt_path():
+    solution_or_skip()
+    import simulate
+    own = simulate.run(2, 200.0, True, {"path": "car", "seed": 1}, quiet=True)
+    assert own["t_goal"] is not None and own["contacts"] == 0, own["log"][-3:]
+    assert own["deviation"][1] < 0.15
+    straight = simulate.run(2, 200.0, True, {"path": "rrt", "seed": 1}, quiet=True)
+    assert straight["contacts"] > 0 and straight["deviation"][1] > 0.3, "the car cannot drive the corners"
+
+
+def test_car_rrt_parameters_of_task4_change_what_the_handout_says():
+    solution_or_skip()
+    import car
+    grid = hall_grid()
+    free = ~gridmod.inflate(grid.occupied, 0.4, 0.1)
+
+    def found(**change):
+        p = dict(heading_weight=0.5, steer_max=math.radians(30))
+        p.update(change)
+        trees = [car.rrt(free, grid, START + (0.0,), GOAL, 0.5, 0.05, 10000, np.random.default_rng(seed),
+                         p["steer_max"], navigator.WHEELBASE, p["heading_weight"]) for seed in (1, 2, 3)]
+        return [t.goal >= 0 for t in trees], trees
+    default, trees = found()
+    assert default == [True, True, False], "seed 3 needs a few more than 10000 iterations"
+    assert (trees[0].iterations, len(trees[0].nodes)) == (4410, 709), "the numbers of the checkpoint"
+    assert sum(found(heading_weight=0.0)[0]) < sum(default), "the nearest node in x and y often faces away"
 
 
 @pytest.mark.parametrize("name", list(shapes.SHAPES))
@@ -159,7 +201,7 @@ def test_rrt_parameters_of_task3_change_what_the_handout_says():
     small, large = runs(step=0.2), runs(step=1.0)
     assert min(t.iterations for t in small) > max(t.iterations for t in large)
     assert all(t.goal < 0 for t in runs(goal_bias=1.0)), "goal_bias 1: the tree gets stuck at the first wall"
-    assert all(t.goal < 0 for t in runs(iterations=1000))
+    assert all(t.goal < 0 for t in runs(iterations=2000))
     wide = ~gridmod.inflate(grid.occupied, 0.5, 0.1)
     assert not wide[grid.cell(7.75, 13.0)], "radius 0.5 m closes the 1 m opening"
 
@@ -184,7 +226,7 @@ def test_launch_file_has_its_arguments():
         pytest.skip("ROS 2 is not sourced")
     out = subprocess.run(["ros2", "launch", os.path.join(ROOT, "launch", "navigation.launch.py"), "--show-args"],
                          capture_output=True, text=True, timeout=60).stdout
-    for name in ("robot", "blocked", "rviz", "headless", "seconds"):
+    for name in ("robot", "car", "rviz", "headless", "seconds"):
         assert f"'{name}'" in out
 
 
@@ -213,7 +255,8 @@ def test_check_finds_the_lab_and_lists_every_block(capsys):
     assert check.find_root() == ROOT
     assert check.main([]) == 0
     out = capsys.readouterr().out
-    for block in ("1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "2.1", "2.2", "2.3", "task 1", "task 2"):
+    for block in ("1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "2.1", "2.2", "2.3", "4.1", "4.2", "task 1", "task 2",
+                  "task 4"):
         assert f"\n{block} " in out, block
 
 
@@ -224,8 +267,7 @@ def test_task2_grows_a_new_tree_when_the_rrt_failed():
     nav = navigator.Navigator(2, hall_grid(), {"seed": 1, "iterations": 300}, rrt, follow)
     plan = nav.set_goal((START[0], START[1], 0.0), GOAL)
     assert not plan.found
-    angles, ranges = np.linspace(-math.pi, math.pi, 360, endpoint=False), np.full(360, 8.0)
     for t in np.arange(0.0, 20.0, 0.05):
-        assert nav.control(t, (START[0], START[1], 0.0), angles, ranges, 8.0) == (0.0, 0.0)
+        assert nav.control(t, (START[0], START[1], 0.0)) == (0.0, 0.0)
     assert len(nav.state.tries) == navigator.RETRIES and nav.state.tries[1] - nav.state.tries[0] >= navigator.RETRY
     assert sum("new tree" in e for e in nav.state.events) == navigator.RETRIES

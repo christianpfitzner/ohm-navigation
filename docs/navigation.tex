@@ -1,4 +1,4 @@
-% Lab 5 of Intelligent Robotics (ASY2): RRT on an occupancy grid, carrot chasing, replanning, parameter tuning.
+% Lab 5 of Intelligent Robotics (ASY2): RRT on an occupancy grid, carrot chasing, parameter tuning, a car RRT.
 % Build: make  (latexmk -pdf). Figures are TikZ files in figures/, made by tools/make_figures.py.
 \documentclass[11pt,a4paper,parskip=half]{scrartcl}
 \usepackage[english]{babel}
@@ -108,7 +108,7 @@
                   top=12pt, bottom=12pt, fontupper=\color{white}]
   {\small Intelligent Robotics (ASY2) · Lab 5}\\[6pt]
   {\LARGE\bfseries Navigation}\\[4pt]
-  {\large RRT path planning and carrot chasing}
+  {\large RRT path planning, carrot chasing and a car}
 \end{tcolorbox}
 
 \noindent
@@ -125,14 +125,15 @@ the upper right room. It has:
   \item its true pose on \thema{/muster/truth} (localisation was the topic of labs 3 and 4),
   \item a map of the walls as an occupancy grid with 0.1\,m cells on \thema{/map}.
 \end{itemize}
-The lab has three tasks:
+The lab has four tasks:
 \begin{itemize}
   \item \textbf{Task 1}: implement a Rapidly-exploring Random Tree (RRT) that plans a path from the robot to the
         goal.
   \item \textbf{Task 2}: write a controller that drives to a point, extend it to follow test paths with carrot
-        chasing, and finally follow the shortened RRT path. An obstacle that is not in the map makes the robot plan
-        again.
+        chasing, and finally follow the shortened RRT path.
   \item \textbf{Task 3}: change the parameters of the RRT and measure what they do.
+  \item \textbf{Task 4}: the robot becomes a car that cannot turn on the spot. Extend the RRT so that every edge
+        is an arc the car can drive.
 \end{itemize}
 
 \begin{figure}[ht]
@@ -140,8 +141,7 @@ The lab has three tasks:
   \input{figures/hall.tikz}
   \caption{The hall \thema{rooms}, 22\,m \(\times\) 16\,m, with six rooms and a corridor. The robot starts in
     the upper left room facing \(+x\). The opening between the two upper left rooms is 1\,m wide, the doors
-    1.5\,m to 2\,m. In task 2 a pallet that is not in the map stands in front of the door of the upper middle
-    room (dashed).}
+    1.5\,m to 2\,m.}
   \label{fig:hall}
 \end{figure}
 
@@ -153,10 +153,11 @@ The lab has three tasks:
 min & task & done when \\
 \midrule
 0--10 & Getting started & the simulator runs \\
-10--70 & \cref{sec:task1} The RRT & \cref{tab:rrt} is filled in \\
-70--80 & break & \\
-80--145 & \cref{sec:task2} Follow a path & \cref{tab:point,tab:shapes,tab:drive} are filled in \\
-145--180 & \cref{sec:task3} Tune the RRT & \cref{tab:step,tab:other} are filled in \\
+10--65 & \cref{sec:task1} The RRT & \cref{tab:rrt} is filled in \\
+65--75 & break & \\
+75--125 & \cref{sec:task2} Follow a path & \cref{tab:point,tab:shapes,tab:drive} are filled in \\
+125--150 & \cref{sec:task3} Tune the RRT & \cref{tab:step,tab:other} are filled in \\
+150--180 & \cref{sec:task4} A car & \cref{tab:carplan,tab:cardrive} are filled in \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -169,12 +170,15 @@ handout & code & \\
 \midrule
 \(\q{rand}\), \(\q{new}\) & \thema{q\_rand}, \thema{q\_new} & random sample, new node \\
 \(i_\text{near}\) & \thema{i\_near} & index of the node nearest to \(\q{rand}\) \\
-\(\delta\) & \thema{step} & maximum edge length of the tree, m \\
+\(\varepsilon\) & \thema{step} & maximum edge length of the tree, m \\
 \(p_\text{goal}\) & \thema{goal\_bias} & probability that a sample is the goal \\
 \(L\) & \thema{lookahead} & distance from the robot to the carrot, m \\
 \((x, y, \phi_r)\) & \thema{pose} & pose of the robot \\
 \(\Delta\phi\) & \thema{dphi} & heading error towards the target \\
 \(v\), \(\omega\) & \thema{v}, \thema{omega} & linear and angular velocity \\
+\(\delta\), \(\delta_\text{max}\) & \thema{delta}, \thema{steer\_max} & steering angle of the car and its
+  limit \\
+\(l\) & \thema{wheelbase} & distance between the axles of the car, m \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -207,8 +211,8 @@ With \thema{--symlink-install} a change to your code needs no new build, only a 
 ros2 launch ohm_navigation navigation.launch.py
 \end{lstlisting}
 
-\paragraph{Your files.} You write code in \datei{student/rrt.py} (task 1) and \datei{student/follow.py}
-(task 2). Each gap looks like this:
+\paragraph{Your files.} You write code in \datei{student/rrt.py} (task 1), \datei{student/follow.py}
+(task 2) and \datei{student/car.py} (task 4). Each gap looks like this:
 \begin{lstlisting}
 # the distance of every node to the point in one line (numpy, no loop), ...
 # TODO STUDENT 1.2
@@ -263,7 +267,7 @@ the time.
 the inflated walls in cyan, the tree from blue (first edges) to red (last edges) and the RRT path in
 amber.\footnote{In December RViz shows the tree in other colours. \thema{-p xmas:=false} gives the colours of this
 handout.} Task 2 adds the path the robot follows in green and the carrot as an orange ball. \emph{2D Goal Pose} in the
-toolbar sets a new goal (task 1, task 2.3) or point (task 2.1): click and drag in the map.
+toolbar sets a new goal (tasks 1, 2.3 and 4) or point (task 2.1): click and drag in the map.
 
 \paragraph{Hints.} Each block has three hints: the idea, the Python functions to use, and the code. Each call
 shows the next hint:
@@ -283,7 +287,7 @@ minutes after the previous one.
 \end{figure}
 
 \clearpage
-\section{Task 1: the RRT\minutes{60}}
+\section{Task 1: the RRT\minutes{55}}
 \label{sec:task1}
 \running{}{-p task:=1}
 
@@ -292,9 +296,9 @@ minutes after the previous one.
 result is the boolean array \thema{free}. This part is given; RViz shows the inflated walls in cyan.
 
 \paragraph{Algorithm.} The tree starts at the robot. In each iteration the RRT draws a random point \(\q{rand}\)
-and finds the tree node nearest to it. From that node it moves at most \(\delta\) towards \(\q{rand}\). If this
+and finds the tree node nearest to it. From that node it moves at most \(\varepsilon\) towards \(\q{rand}\). If this
 segment is collision-free, its end point \(\q{new}\) becomes a new node, and the node it started from becomes
-its parent (\cref{fig:round}). When a new node is within \(\delta\) of the goal and the segment to the goal is
+its parent (\cref{fig:round}). When a new node is within \(\varepsilon\) of the goal and the segment to the goal is
 free, the goal is added and the search stops. The path is found by following the parents from the goal back to
 the start.
 
@@ -317,7 +321,7 @@ of the tree. The tree therefore grows into unexplored space first (Voronoi bias)
     \node[circle, draw=black!70, inner sep=1.8pt, label=right:{\(\q{rand}\)}] at (r) {};
     \node[circle, fill=ohmred, inner sep=1.8pt, label={[ohmred]above right:{\(\q{new}\) = node 5}}] at (n5) {};
     \draw[decorate, decoration={brace, amplitude=3pt, mirror}, ohmred] ($(n3)+(0.05,-0.12)$) -- ($(n5)+(0.05,-0.12)$)
-      node[midway, below left=1pt, ohmred] {\(\delta\)};
+      node[midway, below left=1pt, ohmred] {\(\varepsilon\)};
     \node[black!60, align=left, font=\scriptsize] at (3.7,-2.45) {wall: a segment into it is rejected};
     \node[anchor=west, black!70] at (-0.4,-2.1) {\(i_\text{near} = 3\)};
     \node[anchor=north west] at (5.8,1.0) {\small
@@ -328,7 +332,7 @@ of the tree. The tree therefore grows into unexplored space first (Voronoi bias)
     \node[anchor=north west, align=left, font=\scriptsize, black!70] at (5.8,0.0) {backtrack from node 5:\\
       5 \(\to\) 3 \(\to\) 1 \(\to\) 0, reversed:\\ 0, 1, 3, 5};
   \end{tikzpicture}
-  \caption{One iteration of the RRT. Node 3 is nearest to \(\q{rand}\). A step of length \(\delta\) towards
+  \caption{One iteration of the RRT. Node 3 is nearest to \(\q{rand}\). A step of length \(\varepsilon\) towards
     \(\q{rand}\) gives \(\q{new}\), which becomes node 5 with parent 3. Right: the array \thema{parent}.}
   \label{fig:round}
 \end{figure}
@@ -344,12 +348,12 @@ added; \thema{nodes[0]} is the start. \thema{parent[i]} is the index of the pare
   \For{$k \gets 1$ \textbf{to} iterations}
     \State $\q{rand} \gets$ \Call{sample}{} \Comment{1.1}
     \State $i_\text{near} \gets$ \Call{nearest}{nodes$[0..n)$, $\q{rand}$} \Comment{1.2}
-    \State $\q{new} \gets$ \Call{steer}{nodes$[i_\text{near}]$, $\q{rand}$, $\delta$} \Comment{1.3}
+    \State $\q{new} \gets$ \Call{steer}{nodes$[i_\text{near}]$, $\q{rand}$, $\varepsilon$} \Comment{1.3}
     \If{\textbf{not} \Call{collision\_free}{nodes$[i_\text{near}]$, $\q{new}$}} \Comment{1.4}
       \State \textbf{continue}
     \EndIf
     \State nodes$[n] \gets \q{new}$, \ parent$[n] \gets i_\text{near}$, \ $n \gets n + 1$ \Comment{1.5}
-    \If{$\norm{\q{new} - \q{goal}} \le \delta$ \textbf{and} \Call{collision\_free}{$\q{new}$, $\q{goal}$}} \Comment{1.5}
+    \If{$\norm{\q{new} - \q{goal}} \le \varepsilon$ \textbf{and} \Call{collision\_free}{$\q{new}$, $\q{goal}$}} \Comment{1.5}
       \State nodes$[n] \gets \q{goal}$, \ parent$[n] \gets n - 1$, \ reached $\gets n$, \ $n \gets n + 1$
       \State \textbf{break}
     \EndIf
@@ -382,12 +386,12 @@ added; \thema{nodes[0]} is the start. \thema{parent[i]} is the index of the pare
   \State \Return the index $i$ with the smallest $\norm{\text{nodes}[i] - q}$
 \EndFunction
 \Statex
-\Function{steer}{$q_\text{near}$, $q$, $\delta$}
+\Function{steer}{$q_\text{near}$, $q$, $\varepsilon$}
   \State $d \gets \norm{q - q_\text{near}}$
-  \If{$d \le \delta$}
+  \If{$d \le \varepsilon$}
     \State \Return $q$
   \EndIf
-  \State \Return $q_\text{near} + \delta \cdot (q - q_\text{near}) / d$
+  \State \Return $q_\text{near} + \varepsilon \cdot (q - q_\text{near}) / d$
 \EndFunction
 \end{algorithmic}
 \end{pseudo}
@@ -483,7 +487,7 @@ order.
 \end{checkpoint}
 
 \clearpage
-\section{Task 2: follow a path\minutes{65}}
+\section{Task 2: follow a path\minutes{50}}
 \label{sec:task2}
 Task 2 has three steps. The robot first drives to a single point (2.1), then follows given test paths (2.2), and
 finally the path of your RRT (2.3). Each step uses the functions of the step before.
@@ -613,7 +617,7 @@ Fill in \cref{tab:shapes}.
 \expected[Lookahead 0.5. Green: test path, red: driven.]{shapes}
 
 \subsection*{2.3 Follow the RRT path}
-\running{}{-p task:=2 -p seed:=1 \textsf{, later terminal 1 with} blocked:=true}
+\running{}{-p task:=2 -p seed:=1}
 
 The RRT path consists of short random edges and zigzags. The shortcut removes the detours: from the current point,
 the next point of the short path is the farthest later point that can be reached in a straight line. The node
@@ -641,30 +645,20 @@ connected to \(p_i\) by a tree edge.
 \end{todo}
 
 \thema{path:=rrt} is the default. Restart terminal 1 so that the robot is at its spawn point, then run the node
-with \thema{-p seed:=1}. The robot should reach the goal without wall contacts. Then run it with
-\thema{-p shortcut:=false}, which drives the unshortened RRT path. The last row of \cref{tab:drive} is filled in at
-the end of task 3.
-
-\paragraph{Unknown obstacle.} Restart terminal 1 with a pallet that is not in the map:
-\begin{lstlisting}
-ros2 launch ohm_navigation navigation.launch.py blocked:=true
-\end{lstlisting}
-The planned path leads through the blocked door. The node marks scan points that do not belong to a wall of the
-map as occupied, inflates them by the robot radius, and calls your RRT again when the rest of the path crosses
-such a cell. If the RRT does not reach the goal, the node grows a new tree after 2\,s, up to five times.
+with \thema{-p seed:=1}. The robot should reach the goal without wall contacts. Restart terminal 1 again and run
+the node with \thema{-p shortcut:=false}, which drives the unshortened RRT path. If the RRT does not reach the goal,
+the node grows a new tree after 2\,s, up to five times.
 
 \begin{table}[ht]\centering
 \renewcommand{\arraystretch}{1.35}
 \caption{Task 2.3 with \thema{seed:=1}. Values from terminals 1 and 2.}
 \label{tab:drive}
-\begin{tabular}{@{}p{3.4cm}p{1.6cm}p{1.8cm}p{1.9cm}p{1.6cm}p{1.6cm}p{1.5cm}@{}}
+\begin{tabular}{@{}p{3.4cm}p{1.8cm}p{2.0cm}p{2.0cm}p{2.2cm}p{1.6cm}@{}}
 \toprule
- & time in s & driven in m & path in m & new plans & nearest echo & contacts \\
+ & time in s & driven in m & path in m & nearest echo & contacts \\
 \midrule
-defaults & & & & & & \\
-\thema{shortcut:=false} & & & & & & \\
-\thema{blocked:=true} & & & & & & \\
-your choice (task 3) & & & & & & \\
+defaults & & & & & \\
+\thema{shortcut:=false} & & & & & \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -673,22 +667,16 @@ your choice (task 3) & & & & & & \\
   \item How much shorter is the path after the shortcut? Why can the shortcut not turn a path through the doors
         into one through the opening?
   \item Without the shortcut the robot takes longer, although \(v_{max}\) is the same. Why?
-  \item With the pallet: when does the scan first see it? Why does the node plan several times and not only once?
-        What does the planner assume about cells the scan has not seen yet?
 \end{itemize}
 
 \expected[\thema{-p seed:=1}. Amber: RRT path, green: after the shortcut, red: driven.]{follow}
 
-\expected[\thema{blocked:=true}, \thema{-p seed:=1}. Amber: pallet, violet: cells marked from the scan;
-  dashed: first plan, solid: last plan.]{blocked}
-
 \begin{checkpoint}
-\thema{python3 check.py 2} passes, \cref{tab:point,tab:shapes} and the first three rows of \cref{tab:drive} are
-filled in.
+\thema{python3 check.py 2} passes, \cref{tab:point,tab:shapes,tab:drive} are filled in.
 \end{checkpoint}
 
 \clearpage
-\section{Task 3: tune the RRT\minutes{35}}
+\section{Task 3: tune the RRT\minutes{25}}
 \label{sec:task3}
 \running{}{-p task:=1 -p seed:=1}
 
@@ -706,7 +694,7 @@ Terminal 2 prints the new value and the result of the new plan. The parameters o
 \toprule
 parameter & default & meaning \\
 \midrule
-\thema{step} & 0.5 & maximum edge length \(\delta\) in m \\
+\thema{step} & 0.5 & maximum edge length \(\varepsilon\) in m \\
 \thema{goal\_bias} & 0.05 & probability \(p_\text{goal}\) that a sample is the goal \\
 \thema{iterations} & 10000 & maximum number of iterations \\
 \thema{radius} & 0.4 & inflation of the walls in m \\
@@ -757,7 +745,6 @@ seeds 1, 2 and 3, and set it back to its default before the next row of \cref{ta
  & \thema{seed} 1 & \thema{seed} 2 & \thema{seed} 3 \\
 \midrule
 \thema{goal\_bias} 0.0 & & & \\
-\thema{goal\_bias} 0.5 & & & \\
 \thema{goal\_bias} 1.0 & & & \\
 \thema{iterations} 2000 & & & \\
 \thema{radius} 0.3 & & & \\
@@ -768,26 +755,213 @@ seeds 1, 2 and 3, and set it back to its default before the next row of \cref{ta
 
 \begin{itemize}
   \item How many nodes does the tree have with \thema{goal\_bias} 1.0, and why? The RRT also works with
-        \thema{goal\_bias} 0.0. Why is a small goal bias still useful, and why does a large one slow the
-        search down?
+        \thema{goal\_bias} 0.0. Why is a small goal bias still useful?
   \item With \thema{iterations} 2000 the RRT finds no path. Does that mean there is none? What does the node
         do in task 2 when the RRT fails?
   \item What does \thema{radius} 0.5 change at the opening? A real robot does not know its pose exactly. What can
         happen with \thema{radius} 0.3?
 \end{itemize}
 
-\paragraph{Your choice.} Choose the parameters you consider best for this hall and give a reason. Restart
-terminal 1 so that the robot is at its spawn point, drive your parameters with task 2 and \thema{seed:=1}, and
-fill in the last row of \cref{tab:drive}:
-\begin{lstlisting}
-ros2 run ohm_navigation nav_node.py --ros-args -p task:=2 -p seed:=1 -p step:=...
-\end{lstlisting}
-Which \thema{step} would you choose for a hall without the narrow opening, and why?
+\paragraph{Your choice.} Which parameters would you choose for this hall, and why? Which \thema{step} would you
+choose for a hall without the narrow opening?
 
 \begin{checkpoint}
-\cref{tab:step,tab:other} and the last row of \cref{tab:drive} are filled in. For comparison, the reference
-solution with \thema{seed} 1 and \thema{step} 0.2 needs 5007 iterations and finds a path of 23.1\,m through the
-opening.
+\cref{tab:step,tab:other} are filled in. For comparison, the reference solution with \thema{seed} 1 and
+\thema{step} 0.2 needs 5007 iterations and finds a path of 23.1\,m through the opening.
+\end{checkpoint}
+
+\clearpage
+\section{Task 4: a car\minutes{30}}
+\label{sec:task4}
+\running{ car:=true}{-p task:=1 -p path:=car -p seed:=1}
+
+With \thema{car:=true} the simulator replaces the mecanum robot by a small car with Ackermann steering: the rear
+wheels drive, the front wheels steer. The wheelbase is \(l = 0.4\)\,m, the steering angle is limited to
+\(\delta_\text{max} = 30^\circ\). The car cannot move sideways or turn on the spot. The node detects the car and
+drives it at the constant speed \(v_{max}\) with \(|\omega| \le v_{max} \tan\delta_\text{max} / l\).
+
+\paragraph{Bicycle model.} The two wheels of each axle are combined into one (\cref{fig:bicycle}). The pose
+\((x, y, \phi)\) is the centre of the rear axle. A short distance \(\Delta s\) with the steering angle \(\delta\)
+changes the pose by
+\begin{equation*}
+  \Delta x = \Delta s \cos\phi, \qquad \Delta y = \Delta s \sin\phi, \qquad
+  \Delta\phi = \Delta s \, \frac{\tan\delta}{l}.
+\end{equation*}
+With a constant \(\delta\) the car drives on a circle of radius \(R = l / \tan\delta\). The smallest radius of this
+car is \(R_\text{min} = 0.4\,\text{m} / \tan 30^\circ = 0.69\)\,m.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm, font=\footnotesize]
+    \draw[black!40, -{Stealth[length=4pt]}] (-0.8,0) -- (3.6,0) node[right] {\(x\)};
+    \draw[->] (1.3,0) arc[start angle=0, end angle=20, radius=1.3];
+    \node at (1.55,0.22) {\(\phi\)};
+    \begin{scope}[rotate=20]
+      \coordinate (P) at (0,0); \coordinate (F) at (2,0); \coordinate (C) at (0,2.856);
+      \draw[black!50] (P) -- node[left] {\(R\)} (C) -- (F);
+      \draw[black!40, dashed] (F) -- ($(F)+(1.0,0)$);
+      \draw[line width=1.2pt] (P) -- (F);
+      \fill[black!70] ($(P)+(-0.3,-0.09)$) rectangle ($(P)+(0.3,0.09)$);
+      \begin{scope}[shift={(F)}, rotate=35]
+        \fill[ohmred] (-0.3,-0.09) rectangle (0.3,0.09);
+        \draw[ohmred, dashed] (0.3,0) -- (1.0,0);
+      \end{scope}
+      \draw[ohmred, ->] ($(F)+(0.85,0)$) arc[start angle=0, end angle=35, radius=0.85];
+      \node[ohmred] at ($(F)+(1.05,0.3)$) {\(\delta\)};
+      \draw[decorate, decoration={brace, amplitude=3pt, mirror}] ($(P)+(0,-0.3)$) -- ($(F)+(0,-0.3)$)
+        node[midway, below=3pt] {\(l\)};
+      \fill (P) circle (1.6pt) node[above left] {\((x, y)\)};
+      \fill (C) circle (1.6pt) node[above] {turning centre};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Bicycle model. The car turns about a point on the line of the rear axle; the line from this point to the
+    front wheel is perpendicular to the wheel.}
+  \label{fig:bicycle}
+\end{figure}
+
+\paragraph{An RRT for the car.} The edges of the RRT of task 1 are straight lines that meet at corners, and the car
+cannot drive a corner. The car RRT grows its tree with motions of the car instead: a node is a pose
+\((x, y, \phi)\), an edge is an arc of length \(\varepsilon\) with a constant steering angle. Planning with the
+motion model of the vehicle is called kinodynamic planning (S.\,M.~LaValle and J.\,J.~Kuffner, \emph{Randomized
+kinodynamic planning}, International Journal of Robotics Research 20(5), 2001). \thema{rrt} in
+\datei{car.py} is the loop of task 1 with three changes; only \thema{arc} and \thema{steer} are yours:
+\begin{enumerate}
+  \item \thema{nearest}: a node that faces away from \(\q{rand}\) cannot drive towards it. The nearest node is the
+        one with the smallest \(\norm{\text{node} - \q{rand}} + w_\phi\,|\Delta\phi|\), where \(\Delta\phi\) is the
+        angle between its heading and the direction to \(\q{rand}\), and \(w_\phi\) is \thema{heading\_weight},
+        0.5\,m/rad.
+  \item \thema{steer}: from the nearest node the car drives five arcs with the steering angles
+        \(-\delta_\text{max}\), \(-\delta_\text{max}/2\), 0, \(\delta_\text{max}/2\) and \(\delta_\text{max}\). The arc
+        that ends closest to \(\q{rand}\) becomes the new edge (\cref{fig:arcs}).
+  \item The goal is reached when a node is within 0.3\,m of it, because an arc almost never ends exactly at the
+        goal.
+\end{enumerate}
+The collision check calls your \thema{collision\_free} between consecutive poses of the arc. The path is the
+sequence of arcs from the start to the goal, without a shortcut.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[x=6cm, y=6cm, font=\footnotesize, end/.style={circle, fill=black!60, inner sep=1.2pt}]
+    \draw[black!45, line width=0.8pt] (0,0) arc[start angle=-90, delta angle=19.19, radius=1.493];
+    \draw[black!45, line width=0.8pt] (0,0) -- (0.5,0);
+    \draw[black!45, line width=0.8pt] (0,0) arc[start angle=90, delta angle=-19.19, radius=1.493];
+    \draw[black!45, line width=0.8pt] (0,0) arc[start angle=90, delta angle=-41.34, radius=0.693];
+    \draw[ohmred, line width=1.4pt] (0,0) arc[start angle=-90, delta angle=41.34, radius=0.693];
+    \foreach \x/\y/\t in {0.457/0.172/{\delta_\text{max}}, 0.491/0.083/{\delta_\text{max}/2}, 0.5/0/0,
+                         0.491/-0.083/{-\delta_\text{max}/2}, 0.457/-0.172/{-\delta_\text{max}}}
+      \node[end, label={[font=\scriptsize]right:\(\t\)}] at (\x,\y) {};
+    \draw[dashed, black!50] (0.457,0.172) -- (0.75,0.45);
+    \node[circle, draw=black!70, inner sep=1.8pt, label=right:{\(\q{rand}\)}] at (0.75,0.45) {};
+    \fill[black!70] (0,0) circle (0.012) node[left] {node \(i_\text{near}\)};
+    \draw[-{Stealth[length=4pt]}, line width=0.8pt] (0,0) -- (0.12,0);
+  \end{tikzpicture}
+  \caption{\thema{steer} of the car RRT: five arcs of length \(\varepsilon\) from the node. The arc that ends
+    closest to \(\q{rand}\) is the new edge (red), its end the new node.}
+  \label{fig:arcs}
+\end{figure}
+
+\begin{pseudo}{arc}
+\begin{algorithmic}[1]
+\Function{arc}{$(x, y, \phi)$, $\delta$, $s$, $l$}
+  \State $n \gets \lceil s / 0.05 \rceil$, \ $\Delta s \gets s / n$, \ out $\gets [\,]$
+  \For{$n$ times} \Comment{4.1}
+    \State $x \gets x + \Delta s \cos\phi$, \ $y \gets y + \Delta s \sin\phi$
+    \State $\phi \gets \phi + \Delta s \tan\delta / l$
+    \State append $(x, y, \phi)$ to out
+  \EndFor
+  \State \Return out
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{4.1}
+\datei{car.py}, \thema{arc(q, delta, length, wheelbase)}: \thema{n}, \thema{ds} and \thema{out} are given. Change
+\(\phi\) after \(x\) and \(y\), as in the pseudo code.
+\end{todo}
+
+\begin{pseudo}{steer of the car}
+\begin{algorithmic}[1]
+\Function{steer}{$q_\text{near}$, $\q{rand}$, $\varepsilon$, $\delta_\text{max}$, $l$}
+  \For{$\delta$ in 5 evenly spaced values from $-\delta_\text{max}$ to $\delta_\text{max}$} \Comment{4.2}
+    \State $a \gets$ \Call{arc}{$q_\text{near}$, $\delta$, $\varepsilon$, $l$}
+    \State $d \gets$ distance from $(x, y)$ of the last pose of $a$ to $\q{rand}$
+  \EndFor
+  \State \Return the $a$ with the smallest $d$
+\EndFunction
+\end{algorithmic}
+\end{pseudo}
+
+\begin{todo}{4.2}
+\datei{car.py}, \thema{steer(near, point, ...)}: return the whole arc, not only its end. The angles are
+\thema{np.linspace(-steer\_max, steer\_max, ANGLES)}, and \thema{a[-1]} is the last pose of the arc \thema{a}.
+\end{todo}
+
+\paragraph{Planning.} Start the node with \thema{task:=1 -p path:=car -p seed:=1}. RViz draws the edges of the tree
+as arcs. Measure the seeds 1, 2 and 3, then set the heading weight to 0 and measure them again:
+\begin{lstlisting}
+ros2 param set /nav heading_weight 0.0
+\end{lstlisting}
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.45}
+\caption{Car RRT in task 1. Iterations / path in m; a dash if no path was found.}
+\label{tab:carplan}
+\begin{tabular}{@{}p{3.6cm}p{3.2cm}p{3.2cm}p{3.2cm}@{}}
+\toprule
+ & \thema{seed} 1 & \thema{seed} 2 & \thema{seed} 3 \\
+\midrule
+\thema{heading\_weight} 0.5 & & & \\
+\thema{heading\_weight} 0.0 & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Compare with \cref{tab:rrt}. Why does the car RRT need more iterations than the RRT of task 1?
+  \item With \thema{heading\_weight} 0.0 the nearest node is the nearest in \(x\) and \(y\), as in task 1. Why
+        does the car RRT then often fail? Look at the headings of the nodes in RViz.
+\end{itemize}
+
+\expected[\thema{path:=car}, \thema{-p seed:=1}. Edges from blue (first) to red (last); amber: path.]{cartree}
+
+\paragraph{Driving.} Restart terminal 1 before each run, so that the car starts at its spawn point. Run the node with
+\thema{task:=2} and \thema{seed:=1}, first with \thema{path:=rrt}, the path of task 2.3, then with
+\thema{path:=car}, and for the last two rows of \cref{tab:cardrive} with a different \thema{steer\_max}:
+\begin{lstlisting}
+ros2 run ohm_navigation nav_node.py --ros-args -p task:=2 -p seed:=1 -p path:=car -p steer_max:=20.0
+\end{lstlisting}
+Terminal 2 prints the maximum distance to the path at the end of the path.
+
+\begin{table}[ht]\centering
+\renewcommand{\arraystretch}{1.35}
+\caption{The car in task 2 with \thema{seed:=1}. Values from terminals 1 and 2; \emph{max} is the largest distance
+  of the car to the path.}
+\label{tab:cardrive}
+\begin{tabular}{@{}p{2.0cm}p{2.2cm}p{2.0cm}p{2.0cm}p{2.0cm}p{1.8cm}@{}}
+\toprule
+\thema{path} & \thema{steer\_max} & time in s & path in m & max in m & contacts \\
+\midrule
+\thema{rrt} & -- & & & & \\
+\thema{car} & 30.0 & & & & \\
+\thema{car} & 20.0 & & & & \\
+\thema{car} & 45.0 & & & & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item Where does the car touch a wall on the RRT path? Compare the corners of the path with \(R_\text{min}\).
+        The mecanum robot drove the same path in task 2.3 without contacts. Why?
+  \item With \thema{steer\_max} 20 the planner assumes a larger radius than the car needs, with 45 a smaller one
+        than the car can drive. What does each cost?
+  \item Why does the car path get no shortcut?
+\end{itemize}
+
+\expected[\thema{car:=true}, \thema{-p seed:=1}. Green: path, red: driven, black \(\times\): wall contact.]{car}
+
+\begin{checkpoint}
+\thema{python3 check.py 4} passes and \cref{tab:carplan,tab:cardrive} are filled in. With \thema{seed:=1} the
+reference solution needs 4410 iterations and 709 nodes for a path of 24.5\,m.
 \end{checkpoint}
 
 \end{document}

@@ -3,4 +3,4 @@ terminal 2:
 [nav]: t 6.6 s: point reached after 6.6 s
 terminal 1:
 [monitor]: t    5.1 s | driven   1.84 m | nearest echo 1.30 m | contacts 0 | goal  0.78 m
-[monitor]: GOAL after 6.6 s: driven 2.52 m, path 2.57 m, 0 new plans, nearest echo 1.00 m, contacts 0
+[monitor]: GOAL after 6.6 s: driven 2.52 m, path 2.57 m, nearest echo 1.00 m, contacts 0

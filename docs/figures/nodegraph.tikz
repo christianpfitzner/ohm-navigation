@@ -9,7 +9,7 @@
   \node[node] (map) at (6.6,2.3) {map\\\scriptsize\texttt{map\_node.py}};
   \node[node] (mon) at (12.6,0) {monitor\\\scriptsize\texttt{monitor\_node.py}};
   \node[node] (rviz) at (6.6,-2.6) {RViz};
-  \draw[->] (sim.20) -- node[topic, above=1pt] {/muster/scan, /muster/truth} (nav.160);
+  \draw[->] (sim.20) -- node[topic, above=1pt] {/muster/scan, /muster/truth, /sim/robots} (nav.160);
   \draw[->] (nav.200) -- node[topic, below=1pt] {/muster/cmd\_vel} (sim.-20);
   \draw[->] (map) -- node[topic, right=1pt] {/map} (nav);
   \draw[->] (nav) -- node[topic, above=1pt] {/muster/nav/info} (mon);

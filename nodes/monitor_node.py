@@ -70,7 +70,7 @@ class MonitorNode(Node):
             ho = "Ho ho ho, the present is delivered! " if info.get("xmas") else ""
             self.get_logger().info(
                 f"{ho}GOAL after {info['t'] - self.run['t0']:.1f} s: driven {self.run['driven']:.2f} m, path "
-                f"{info.get('length', 0.0):.2f} m, {info.get('replans', 0)} new plans, nearest echo "
+                f"{info.get('length', 0.0):.2f} m, nearest echo "
                 f"{self.run['nearest']:.2f} m, contacts {self.contacts - self.run['contacts']}")
 
     def report(self) -> None:

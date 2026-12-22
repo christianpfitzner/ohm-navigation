@@ -1,0 +1,20 @@
+{
+  "_comment": [
+    "Lab 'Navigation': config/rooms.json with the robot as a small car (launch argument car:=true, task 4).",
+    "",
+    "  steering            the car of the simulator (--variant steering), made small enough for the doors:",
+    "                      wheel base 0.4 m and steering angle 30 deg give a turning radius of 0.69 m;",
+    "                      footprint_r is the radius of the car around the centre of the rear axle"
+  ],
+  "world": "rooms",
+  "gui_rate": 10,
+  "debug_truth": true,
+  "spawns": [[5.25, 13.75, 0.0]],
+  "tf": {"map_to_odom": "truth"},
+  "steering": {"wheel_base": 0.4, "track": 0.34, "steer_max_deg": 30, "v_max": 0.5, "footprint_r": 0.3},
+  "view": {
+    "layers": {
+      "scan": true
+    }
+  }
+}

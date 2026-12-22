@@ -1,2 +1,2 @@
 [nav]: map 220 x 160 cells of 0.1 m, inflated by 0.4 m
-[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), 82 ms
+[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), 114 ms

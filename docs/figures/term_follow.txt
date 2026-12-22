@@ -1,5 +1,5 @@
 terminal 2:
-[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), shortcut 25.04 m (7 points), 82 ms
+[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), shortcut 25.04 m (7 points), 105 ms
 [nav]: t 61.4 s: end of the path after 61.4 s, distance to the path mean 0.02 m, max 0.15 m
 terminal 1:
 [monitor]: t   10.1 s | driven   3.94 m | nearest echo 0.33 m | contacts 0 | goal 10.95 m
@@ -8,4 +8,4 @@ terminal 1:
 [monitor]: t   40.1 s | driven  15.63 m | nearest echo 0.33 m | contacts 0 | goal  6.68 m
 [monitor]: t   50.1 s | driven  19.50 m | nearest echo 0.33 m | contacts 0 | goal  4.09 m
 [monitor]: t   60.1 s | driven  23.45 m | nearest echo 0.33 m | contacts 0 | goal  0.68 m
-[monitor]: GOAL after 61.4 s: driven 24.05 m, path 25.04 m, 0 new plans, nearest echo 0.33 m, contacts 0
+[monitor]: GOAL after 61.4 s: driven 24.05 m, path 25.04 m, nearest echo 0.33 m, contacts 0

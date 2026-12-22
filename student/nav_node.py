@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""The navigation node of the lab (given). It calls your code in rrt.py and follow.py.
+"""The navigation node of the lab (given). It calls your code in rrt.py, follow.py and car.py.
 
     ros2 launch ohm_navigation navigation.launch.py                              # terminal 1
     ros2 run ohm_navigation nav_node.py --ros-args -p task:=1                    # terminal 2
 
-    task 1                plan with the RRT, the robot stands
+    task 1                plan with the RRT, the robot stands; with path:=car the car RRT
     task 2, path:=point   drive straight to the parameter `point` or to a point set with RViz "2D Goal Pose"
     task 2, path:=sine    follow a test path with the carrot; also square and eight
-    task 2, path:=rrt     plan, shorten the path and follow it; plan again when the scan finds an obstacle
+    task 2, path:=rrt     plan, shorten the path and follow it
+    task 2, path:=car     plan with the car RRT and follow the arcs
 
     ros2 param set /nav step 1.0                                                 # plans again with the new value
 
-Subscribes /map, /<robot>/truth, /<robot>/scan and /goal_pose (RViz "2D Goal Pose").
+The robot is a car when the simulator says so on /sim/robots (launch argument car:=true). The car drives at v_max
+and turns no tighter than its steering allows.
+
+Subscribes /map, /<robot>/truth, /<robot>/scan (its 20 Hz are the clock of the controller), /sim/robots and
+/goal_pose (RViz "2D Goal Pose").
 Publishes /<robot>/cmd_vel and, for RViz and the monitor, /<robot>/nav/{tree, path, inflated, markers, info}.
 """
-import collections
 import json
 import math
 import os
@@ -39,10 +43,11 @@ from sensor_msgs.msg import LaserScan                         # noqa: E402
 from std_msgs.msg import ColorRGBA, String                    # noqa: E402
 from visualization_msgs.msg import Marker, MarkerArray        # noqa: E402
 
+import car                                                    # noqa: E402
 import follow                                                 # noqa: E402
 import rrt                                                    # noqa: E402
 from ohm_navigation import grid as gridmod, season            # noqa: E402
-from ohm_navigation.navigator import PARAMETERS as NAV, PATHS, Navigator   # noqa: E402
+from ohm_navigation.navigator import PARAMETERS as NAV, PATHS, STEER_MAX, WHEELBASE, Navigator   # noqa: E402
 
 PARAMETERS = dict({
     "robot": "muster",
@@ -71,8 +76,7 @@ class NavNode(Node):
         self.goal = tuple(float(v) for v in self.p["goal"])
         self.point = tuple(float(v) for v in self.p["point"])
         self.run = time.time()                                   # id of this run for the monitor
-        self.poses = collections.deque(maxlen=40)                # (t, pose)
-        self.pending = None                                      # scan that arrived before its pose
+        self.vehicle = "mecanum"                                 # or "car", from /sim/robots
         self.growth = self.grown = None                          # animation of the RRT
         self.started, self.tick = None, 0
         self.changed = []                                        # parameters set at runtime, not yet applied
@@ -86,6 +90,7 @@ class NavNode(Node):
         self.create_subscription(LaserScan, f"/{robot}/scan", self.on_scan, 10)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal, 10)
         self.create_subscription(OccupancyGrid, "/map", self.on_map, LATCHED)
+        self.create_subscription(String, "/sim/robots", self.on_robots, 10)
         self.create_timer(0.1, self.animate)
         self.add_post_set_parameters_callback(self.on_parameters)
         self.get_logger().info(f"task {self.task}: waiting for /map, /{robot}/truth and /{robot}/scan; "
@@ -98,11 +103,13 @@ class NavNode(Node):
         drive = f"v_max {p['v_max']} m/s, k_turn {p['k_turn']}"
         if self.kind == "point":
             return f"path point, drive to {self.point}, {drive}"
-        if self.kind != "rrt":
+        if self.kind not in ("rrt", "car"):
             return f"path {self.kind}, lookahead {p['lookahead']} m, {drive}"
         seed = p["seed"] if int(p["seed"]) >= 0 else "random"
-        text = (f"goal {self.goal}, radius {p['radius']} m, RRT step {p['step']} m, goal_bias {p['goal_bias']}, "
-                f"iterations {p['iterations']}, seed {seed}")
+        text = (f"goal {self.goal}, radius {p['radius']} m, {'car RRT' if self.kind == 'car' else 'RRT'} step "
+                f"{p['step']} m, goal_bias {p['goal_bias']}, iterations {p['iterations']}, seed {seed}")
+        if self.kind == "car":
+            text += f", steer_max {p['steer_max']} deg, heading_weight {p['heading_weight']}"
         if self.task == 2:
             text += f", lookahead {p['lookahead']} m" + (", Rudolph chases the carrot" if self.xmas else "")
         return text
@@ -119,7 +126,8 @@ class NavNode(Node):
         if self.nav is not None:
             return
         grid = gridmod.from_message(msg)
-        self.nav = Navigator(self.task, grid, self.params(), rrt, follow)
+        self.nav = Navigator(self.task, grid, self.params(), rrt, follow, car)
+        self.nav.vehicle = self.vehicle
         self.publish_inflated()
         self.get_logger().info(f"map {grid.shape[1]} x {grid.shape[0]} cells of {grid.resolution} m, inflated by "
                                f"{self.p['radius']} m")
@@ -128,27 +136,25 @@ class NavNode(Node):
     def on_pose(self, msg: PoseStamped) -> None:
         q = msg.pose.orientation
         self.pose = (msg.pose.position.x, msg.pose.position.y, math.atan2(2 * q.w * q.z, 1 - 2 * q.z * q.z))
-        t = stamp(msg)
-        if self.poses and t < self.poses[-1][0] - 1.0:
-            self.poses.clear()                                   # simulator restarted
-        self.poses.append((t, self.pose))
         if self.nav is not None and self.nav.state.plan is None:
             self.try_plan()
-        if self.pending is not None and t >= stamp(self.pending) - 1e-6:
-            scan, self.pending = self.pending, None
-            self.on_scan(scan)
 
-    def pose_at(self, t: float):
-        """The pose with the stamp of the scan. While the robot turns, a pose of another moment puts the
-        echoes 0.3 m off."""
-        if not self.poses:
-            return None
-        found = min(self.poses, key=lambda entry: abs(entry[0] - t))
-        return found[1] if abs(found[0] - t) < 0.026 else None
+    def on_robots(self, msg: String) -> None:
+        for robot in json.loads(msg.data):
+            if robot.get("name") != self.p["robot"]:
+                continue
+            vehicle = "car" if str(robot.get("variant", "")).startswith("steering") else "mecanum"
+            if vehicle != self.vehicle:
+                self.vehicle = vehicle
+                if self.nav is not None:
+                    self.nav.vehicle = vehicle
+                if vehicle == "car":
+                    self.get_logger().info("the robot is a car: it drives at v_max and turns with a radius of at "
+                                           f"least {WHEELBASE / math.tan(math.radians(STEER_MAX)):.2f} m")
 
     def on_goal(self, msg: PoseStamped) -> None:
         clicked = (round(msg.pose.position.x, 2), round(msg.pose.position.y, 2))
-        if self.kind not in ("point", "rrt"):
+        if self.kind not in ("point", "rrt", "car"):
             self.get_logger().info(f"path {self.kind} does not use 2D Goal Pose")
             return
         if self.kind == "point":
@@ -175,10 +181,11 @@ class NavNode(Node):
         if self.nav is None:
             return
         try:
-            nav = Navigator(self.task, self.nav.grid, self.params(), rrt, follow)
+            nav = Navigator(self.task, self.nav.grid, self.params(), rrt, follow, car)
         except ValueError as error:
             self.get_logger().error(str(error))
             return
+        nav.vehicle = self.vehicle
         self.nav, self.kind = nav, nav.kind
         self.publish_inflated()
         self.try_plan()
@@ -193,33 +200,21 @@ class NavNode(Node):
         self.show_plan(plan)
 
     def on_scan(self, msg: LaserScan) -> None:
-        if self.nav is None or not self.poses:
+        """One step of the controller with the latest pose."""
+        if self.nav is None or self.pose is None:
             return
-        t = stamp(msg)
-        if self.poses[-1][0] < t - 1e-6:                         # its pose has not arrived yet
-            self.pending = msg
-            return
-        pose = self.pose_at(t)
-        if pose is None:
-            return
-        n = len(msg.ranges)
-        angles = msg.angle_min + msg.angle_increment * np.arange(n)
-        angles = np.arctan2(np.sin(angles), np.cos(angles))
-        ranges = np.nan_to_num(np.array(msg.ranges, dtype=float), nan=msg.range_max, posinf=msg.range_max)
-        ranges = np.minimum(ranges, msg.range_max)
-        plan_before, seen_before = self.nav.state.plan, int(np.count_nonzero(self.nav.seen))
-        v, omega = self.nav.control(t, pose, angles, ranges, msg.range_max)
+        t, pose = stamp(msg), self.pose
+        plan_before = self.nav.state.plan
+        v, omega = self.nav.control(t, pose)
         self.cmd.publish(Twist(linear=Vector3(x=float(v)), angular=Vector3(z=float(omega))))
         if self.nav.state.plan is not plan_before:
             self.show_plan(self.nav.state.plan)
-        if int(np.count_nonzero(self.nav.seen)) != seen_before:
-            self.publish_inflated()
         self.log_events()
         self.publish_markers(pose)
         s = self.nav.state
-        goal = s.plan.goal if s.plan is not None and self.kind in ("point", "rrt") else None
-        info = {"run": self.run, "t": t, "task": self.task, "path": self.kind, "goal": goal, "reached": s.reached,
-                "replans": s.replans, "v": v, "omega": omega, "xmas": self.xmas}
+        goal = s.plan.goal if s.plan is not None and self.kind in ("point", "rrt", "car") else None
+        info = {"run": self.run, "t": t, "task": self.task, "path": self.kind, "vehicle": self.vehicle, "goal": goal,
+                "reached": s.reached, "v": v, "omega": omega, "xmas": self.xmas}
         if s.plan is not None:
             info.update({"length": s.plan.short, "nodes": s.plan.nodes, "ms": s.plan.ms, "found": s.plan.found})
         self.pub_info.publish(String(data=json.dumps(info)))
@@ -265,19 +260,23 @@ class NavNode(Node):
             self.publish_tree(self.grown, len(self.grown.tree.nodes) - 1)       # lights blink
 
     def publish_tree(self, plan, k: int) -> None:
-        """The first k edges of the tree, blue (first) to red (last); then the RRT path in amber."""
-        nodes, parent = plan.tree.nodes, plan.tree.parent
+        """The first k edges of the tree, blue (first) to red (last); then the RRT path in amber. An edge of the
+        car RRT is an arc, drawn with every second pose."""
+        nodes, parent = plan.tree.nodes[:, :2], plan.tree.parent
+        arcs = getattr(plan.tree, "edges", None)
         now = self.get_clock().now().to_msg()
         edges = marker(0, "tree", Marker.LINE_LIST, now, (1.0, 1.0, 1.0, 1.0), (0.025, 0.0, 0.0))
         dots = marker(1, "nodes", Marker.POINTS, now, (1.0, 1.0, 1.0, 1.0), (0.06, 0.06, 0.0))
         colours = season.branch_colours(k) if self.xmas else blue_to_red(k)
         for i in range(1, k + 1):
-            a, b = nodes[parent[i]], nodes[i]
+            points = [nodes[parent[i]]] + ([q[:2] for q in arcs[i][::-2][::-1]] if arcs else [nodes[i]])
             r, g, bl = (float(c) for c in colours[i - 1])
             rgba = ColorRGBA(r=r, g=g, b=bl, a=0.9)
-            edges.points += [Point(x=float(a[0]), y=float(a[1]), z=0.03), Point(x=float(b[0]), y=float(b[1]), z=0.03)]
-            edges.colors += [rgba, rgba]
-            dots.points.append(Point(x=float(b[0]), y=float(b[1]), z=0.03))
+            for a, b in zip(points, points[1:]):
+                edges.points += [Point(x=float(a[0]), y=float(a[1]), z=0.03),
+                                 Point(x=float(b[0]), y=float(b[1]), z=0.03)]
+                edges.colors += [rgba, rgba]
+            dots.points.append(Point(x=float(nodes[i][0]), y=float(nodes[i][1]), z=0.03))
             dots.colors.append(rgba)
         out = [delete_all(), edges, dots]
         grown = k >= len(nodes) - 1
@@ -324,9 +323,9 @@ class NavNode(Node):
         return msg
 
     def publish_inflated(self) -> None:
-        """99 (cyan): not allowed for the robot centre; 100 (purple): walls and what the scan found."""
-        values = np.where(self.nav.blocked, 99, 0)
-        values[self.nav.grid.occupied | self.nav.seen] = 100
+        """99 (cyan): not allowed for the robot centre; 100 (purple): walls."""
+        values = np.where(self.nav.inflated, 99, 0)
+        values[self.nav.grid.occupied] = 100
         self.pub_inflated.publish(self.grid_message(values))
 
     def publish_path(self, plan) -> None:
@@ -346,7 +345,7 @@ class NavNode(Node):
         now = self.get_clock().now().to_msg()
         s = self.nav.state
         markers.markers.append(delete_all())
-        goal = self.target() if self.kind in ("point", "rrt") else None
+        goal = self.target() if self.kind in ("point", "rrt", "car") else None
         if goal is not None and self.xmas:
             box = marker(0, "goal", Marker.CUBE, now, (0.8, 0.1, 0.1, 1.0), (0.45, 0.45, 0.35))
             band = marker(3, "ribbon", Marker.CUBE, now, season.GOLD + (1.0,), (0.5, 0.09, 0.37))

@@ -1,0 +1,10 @@
+terminal 2, path:=rrt:
+[nav]: plan: RRT 2093 iterations, 775 nodes, path 31.22 m (65 points), shortcut 25.04 m (7 points), 82 ms
+[nav]: t 63.6 s: end of the path after 63.6 s, distance to the path mean 0.06 m, max 0.42 m
+terminal 1:
+[monitor]: GOAL after 63.6 s: driven 25.27 m, path 25.04 m, nearest echo 0.26 m, contacts 3
+terminal 2, path:=car:
+[nav]: plan: car RRT 4410 iterations, 709 nodes, path 24.50 m (491 points), 636 ms
+[nav]: t 60.1 s: end of the path after 60.1 s, distance to the path mean 0.03 m, max 0.08 m
+terminal 1:
+[monitor]: GOAL after 60.1 s: driven 24.04 m, path 24.50 m, nearest echo 0.35 m, contacts 0

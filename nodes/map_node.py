@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Publishes the walls of the hall as nav_msgs/OccupancyGrid on /map (100 wall, 0 free), once, transient local.
 
-The round obstacles of the config are not in the map. Started by the launch file.
+Started by the launch file.
 """
 import json
 import os

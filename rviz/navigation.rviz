@@ -1,8 +1,8 @@
 # RViz 2 configuration of the lab "Navigation". This is a template: ohm_navigation/launching.py replaces `{robot}`
 # and writes /tmp/ohm_navigation_<robot>.rviz. Edit this file, not the copy.
 #
-# Fixed frame `map`. Grey: map. Cyan: inflated walls. Purple: obstacles found by the scan. RRT edges from blue
-# (first) to red (last). Amber: RRT path. Green: the path the robot follows. Orange ball: carrot. Red dots: scan.
+# Fixed frame `map`. Grey: map. Cyan: inflated walls. RRT edges from blue (first) to red (last), arcs for the car.
+# Amber: RRT path. Green: the path the robot follows. Orange ball: carrot. Red dots: scan.
 # White arrow: robot. "2D Goal Pose" sets a new goal or point. All displays use reliable QoS like the simulator.
 Panels:
   - Class: rviz_common/Displays

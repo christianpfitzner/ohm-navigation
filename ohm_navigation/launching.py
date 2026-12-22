@@ -1,8 +1,8 @@
 """What launch/navigation.launch.py starts: the simulator in the hall rooms, the map, the monitor and RViz.
 
-The simulator's lab.launch.py is included with config/rooms.json (blocked:=true: config/rooms_blocked.json, with a
-pallet in front of a door) and without its own RViz; RViz uses rviz/navigation.rviz. The students' node is started
-in a second terminal.
+The simulator's lab.launch.py is included with config/rooms.json (car:=true: config/rooms_car.json and the robot as
+a car with Ackermann steering) and without its own RViz; RViz uses rviz/navigation.rviz. The students' node is
+started in a second terminal.
 """
 import os
 import shutil
@@ -19,7 +19,7 @@ from . import paths
 
 ARGS = [
     ("robot", "muster", "robot name"),
-    ("blocked", "false", "true: a pallet the map does not know stands in the door of the upper middle room (task 2)"),
+    ("car", "false", "true: the robot is a car with Ackermann steering, turning radius 0.69 m (task 4)"),
     ("rviz", "auto", "RViz 2 with the lab's view: auto | true | false"),
     ("headless", "false", "without the window (SDL dummy driver)"),
     ("seconds", "", "end after N s of simulation time (empty = until Ctrl-C)"),
@@ -65,13 +65,15 @@ def _start(context):
     arg = lambda name: LaunchConfiguration(name).perform(context)   # noqa: E731
     simulator = paths.simulator_root()
     robot = arg("robot")
-    blocked = arg("blocked").lower() in ("true", "1", "yes")
-    config = paths.lab_file("config", "rooms_blocked.json" if blocked else "rooms.json")
+    car = arg("car").lower() in ("true", "1", "yes")
+    config = paths.lab_file("config", "rooms_car.json" if car else "rooms.json")
     forwarded = {"config": config, "robot": robot, "rviz": "false", "truth": "true", "headless": arg("headless")}
+    if car:
+        forwarded["variant"] = "steering"
     if arg("seconds"):
         forwarded["seconds"] = arg("seconds")
     actions = [LogInfo(msg=f"[navigation] robot '{robot}' in the hall 'rooms'"
-                           + (" with a pallet in the door of the upper middle room" if blocked else "")
+                           + (" as a car with Ackermann steering" if car else "")
                            + f" (simulator {simulator}); start your node in a second terminal: {NODE}"),
                IncludeLaunchDescription(
                    PythonLaunchDescriptionSource(os.path.join(simulator, "launch", "lab.launch.py")),
