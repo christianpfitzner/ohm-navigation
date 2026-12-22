@@ -18,7 +18,6 @@ WINDOW = 40                     # points searched for the closest point, from `i
 def drive_to(pose, target, v_max=0.4, k_turn=1.5):
     """(v, omega) towards target (x, y)."""
     x, y, phi = pose
-    # dphi = wrap(direction to the target - phi); omega = k_turn * dphi; v = v_max * cos(dphi), not below 0
     # TODO STUDENT 2.1
     raise NotImplementedError("STUDENT 2.1")
     return v, omega
@@ -32,8 +31,6 @@ def carrot(path, pose, lookahead, index):
     """
     x, y, _ = pose
     window = range(index, min(index + WINDOW, len(path)))
-    # closest: the index in window with the smallest distance to (x, y); then go forward from closest while the
-    # point is nearer than lookahead and not the last point
     # TODO STUDENT 2.2
     raise NotImplementedError("STUDENT 2.2")
 
@@ -44,8 +41,6 @@ def shortcut(path, visible):
         return list(path)
     out = [path[0]]
     i = 0
-    # while i < last index: j from the last index down to i + 1, the first j with visible(path[i], path[j]);
-    # append path[j], continue with i = j
     # TODO STUDENT 2.3
     raise NotImplementedError("STUDENT 2.3")
     return out

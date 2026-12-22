@@ -214,12 +214,13 @@ ros2 launch ohm_navigation navigation.launch.py
 \paragraph{Your files.} You write code in \datei{student/rrt.py} (task 1), \datei{student/follow.py}
 (task 2) and \datei{student/car.py} (task 4). Each gap looks like this:
 \begin{lstlisting}
-# the distance of every node to the point in one line (numpy, no loop), ...
-# TODO STUDENT 1.2
-raise NotImplementedError("STUDENT 1.2")
+def nearest(nodes, point):
+    """Index of the row of nodes (N x 2) closest to point. numpy on the whole array, no Python loop."""
+    # TODO STUDENT 1.2
+    raise NotImplementedError("STUDENT 1.2")
 \end{lstlisting}
-Replace the \thema{raise} line with your code. The comment describes what is needed; the pseudo code is in this
-handout.
+Replace the \thema{raise} line with your code. The docstring says what the function returns; the pseudo code and
+the box \emph{STUDENT} of the block in this handout say how.
 
 \begin{note}
 \textbf{numpy} operates on whole arrays: \thema{np.hypot(dx, dy)} computes the length of every vector,

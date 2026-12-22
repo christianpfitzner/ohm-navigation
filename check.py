@@ -23,6 +23,7 @@ PACKAGE = "ohm_navigation"
 TESTS = os.path.join("test", "test_navigation.py")
 EMPTY = re.compile(r'raise NotImplementedError\("STUDENT ([\dZ]+\.\d+)"\)')
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+ENV = dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")   # a broken plugin in ~/.local stops pytest
 
 
 def find_root() -> str:
@@ -100,10 +101,10 @@ def results(root: str) -> list:
     """(test name, 'passed' | 'failed' | 'skipped') of every test in TESTS."""
     with tempfile.TemporaryDirectory() as tmp:
         report = os.path.join(tmp, "report.xml")
-        subprocess.run(PYTEST + [TESTS, f"--junitxml={report}"], cwd=root,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run = subprocess.run(PYTEST + [TESTS, f"--junitxml={report}"], cwd=root, env=ENV,
+                             capture_output=True, text=True)
         if not os.path.exists(report):
-            return []
+            sys.exit("pytest did not run:\n" + (run.stderr or run.stdout).strip()[-2000:])
         out = []
         for case in ET.parse(report).iter("testcase"):
             state = "passed"
@@ -118,7 +119,7 @@ def results(root: str) -> list:
 
 def collect(root: str) -> list:
     """The names of all tests in TESTS, without running them."""
-    out = subprocess.run(PYTEST + [TESTS, "--collect-only"], cwd=root, capture_output=True, text=True).stdout
+    out = subprocess.run(PYTEST + [TESTS, "--collect-only"], cwd=root, env=ENV, capture_output=True, text=True).stdout
     names = []
     for line in out.splitlines():
         if "::" in line:
@@ -217,7 +218,7 @@ def block(root: str, what: str) -> int:
             return 0
         print(f"STUDENT {what} has no test of its own. These are the tests of {label('task ' + task)}: they also "
               "need the other blocks there.\n", flush=True)
-    code = subprocess.run(PYTEST + ["--tb=short"] + [f"{TESTS}::{n}" for n in chosen], cwd=root).returncode
+    code = subprocess.run(PYTEST + ["--tb=short"] + [f"{TESTS}::{n}" for n in chosen], cwd=root, env=ENV).returncode
     verdict = "all tests pass." if code == 0 else \
         f"not yet. The lines with E say what is wrong; python3 hint.py {what} helps."
     print(f"\nSTUDENT {what}: {verdict}")

@@ -43,12 +43,12 @@ class Tree:
 
 def arc(q, delta, length, wheelbase):
     """The poses after each of n equal steps of at most DS when the car drives `length` m from q with the
-    steering angle delta. The last pose is the end of the arc; q is not in the list."""
+    steering angle delta. The last pose is the end of the arc; q is not in the list. In each step phi changes
+    after x and y."""
     x, y, phi = q
     n = max(1, math.ceil(length / DS))
     ds = length / n
     out = []
-    # n times: x += ds cos(phi), y += ds sin(phi), phi += ds tan(delta) / wheelbase, append (x, y, phi)
     # TODO STUDENT 4.1
     raise NotImplementedError("STUDENT 4.1")
     return out
@@ -57,8 +57,6 @@ def arc(q, delta, length, wheelbase):
 def steer(near, point, step, steer_max, wheelbase):
     """Of the arcs of length `step` from near with the ANGLES steering angles from -steer_max to steer_max, the one
     whose end is closest to point (x, y)."""
-    # for delta in np.linspace(-steer_max, steer_max, ANGLES): the arc and the distance from its last pose to the
-    # point; return the arc with the smallest distance
     # TODO STUDENT 4.2
     raise NotImplementedError("STUDENT 4.2")
 
